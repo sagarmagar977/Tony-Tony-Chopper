@@ -244,6 +244,8 @@ export default function VideoCutterStudio() {
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const timelineTrackRef = useRef<HTMLDivElement | null>(null);
   const playheadNeedleRef = useRef<HTMLDivElement | null>(null);
+  const hoverCursorRef = useRef<HTMLDivElement | null>(null);
+  const hoverLabelRef = useRef<HTMLSpanElement | null>(null);
   const liveClockRef = useRef<HTMLSpanElement | null>(null);
   const ffmpegRef = useRef<FFmpeg | null>(null);
   const ffmpegLoadedRef = useRef<boolean>(false);
@@ -732,11 +734,113 @@ export default function VideoCutterStudio() {
     seekPlayer(getTimeFromClientX(e.clientX));
   };
 
-  const handleZoomChange = (nextPct: number) => {
-    const clamped = Math.max(0, Math.min(100, nextPct));
-    setZoomPercent(clamped);
-    setViewWindow(computeViewWindow(clamped, duration, startTime, endTime));
+  // 60fps ref-driven hover scrub preview (zero React re-renders on mousemove)
+  const handleTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    const track = timelineTrackRef.current;
+    const cursor = hoverCursorRef.current;
+    const label = hoverLabelRef.current;
+    if (!track || !cursor || !label) return;
+    const rect = track.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const { viewStart: vs, viewEnd: ve } = stateRef.current;
+    const hoverTime = vs + ratio * Math.max(0.05, ve - vs);
+    cursor.style.opacity = '1';
+    cursor.style.left = `${ratio * 100}%`;
+    label.textContent = formatTimeMs(hoverTime);
   };
+
+  const handleTrackPointerLeave = () => {
+    if (hoverCursorRef.current) {
+      hoverCursorRef.current.style.opacity = '0';
+    }
+  };
+
+  const handleZoomChange = useCallback(
+    (nextPct: number) => {
+      const clamped = Math.max(0, Math.min(100, nextPct));
+      setZoomPercent(clamped);
+      setViewWindow(
+        computeViewWindow(
+          clamped,
+          stateRef.current.duration,
+          stateRef.current.startTime,
+          stateRef.current.endTime
+        )
+      );
+    },
+    [computeViewWindow]
+  );
+
+  // Instant keyboard shortcuts (zero animation per emil-design-eng high-frequency rule):
+  // Space = Preview loop | I = Set A | O = Set B | Z = Toggle 0%/100% zoom
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (stateRef.current.isPreviewLooping) {
+          stopPreviewLoop();
+        } else {
+          setIsPreviewLooping(true);
+          stateRef.current.isPreviewLooping = true;
+          seekPlayer(stateRef.current.startTime);
+          if (stateRef.current.mode === 'youtube' && ytReadyRef.current && ytPlayerRef.current) {
+            ytPlayerRef.current.playVideo();
+          } else if (stateRef.current.mode === 'local' && localVideoRef.current) {
+            void localVideoRef.current.play().catch(() => stopPreviewLoop());
+          }
+        }
+      } else if (key === 'i') {
+        e.preventDefault();
+        const now = Number(getActivePlayerTime().toFixed(3));
+        const next = Math.max(0, Math.min(now, stateRef.current.endTime - 0.01));
+        setStartTime(next);
+        setStartInputText(formatTimeMs(next));
+        setStartInputError(false);
+        syncZoomForSelection(next, stateRef.current.endTime);
+        showToast(`Point A set to ${formatTimeMs(next)}`, 'info');
+      } else if (key === 'o') {
+        e.preventDefault();
+        const now = Number(getActivePlayerTime().toFixed(3));
+        const next = Math.min(stateRef.current.duration, Math.max(now, stateRef.current.startTime + 0.01));
+        setEndTime(next);
+        setEndInputText(formatTimeMs(next));
+        setEndInputError(false);
+        syncZoomForSelection(stateRef.current.startTime, next);
+        showToast(`Point B set to ${formatTimeMs(next)}`, 'info');
+      } else if (key === 'z') {
+        e.preventDefault();
+        setZoomPercent((prev) => {
+          const next = prev >= 100 ? 0 : 100;
+          setViewWindow(
+            computeViewWindow(
+              next,
+              stateRef.current.duration,
+              stateRef.current.startTime,
+              stateRef.current.endTime
+            )
+          );
+          return next;
+        });
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [computeViewWindow, getActivePlayerTime, seekPlayer, showToast, stopPreviewLoop, syncZoomForSelection]);
 
   const nudgeTime = (which: 'start' | 'end', deltaSeconds: number) => {
     if (which === 'start') {
@@ -1233,13 +1337,25 @@ export default function VideoCutterStudio() {
             </button>
           </form>
 
-          {/* Right Controls: Quick Format Switcher + Local Upload */}
+          {/* Right Controls: Sliding Quick Format Switcher + Local Upload */}
           <div className="flex shrink-0 items-center gap-2">
             <div
               role="group"
               aria-label="Quick format presets"
-              className="hidden items-center rounded-lg border border-[#ededed]/[0.08] bg-studio-panel p-0.5 sm:flex"
+              className="relative hidden grid-cols-3 items-center rounded-lg border border-[#ededed]/[0.08] bg-studio-panel p-0.5 sm:grid"
             >
+              {QUICK_PRESETS.some((p) => p.format === outputFormat) && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-md bg-studio-raised shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                  style={{
+                    transform: `translateX(${
+                      QUICK_PRESETS.findIndex((p) => p.format === outputFormat) * 100
+                    }%)`,
+                    transition: 'transform 200ms var(--ease-in-out)',
+                  }}
+                />
+              )}
               {QUICK_PRESETS.map((preset) => {
                 const active = outputFormat === preset.format;
                 return (
@@ -1250,10 +1366,8 @@ export default function VideoCutterStudio() {
                       setOutputFormat(preset.format);
                       showToast(`Format set to ${preset.label}`, 'info');
                     }}
-                    className={`h-7 rounded-md px-2.5 font-mono text-xs transition-colors duration-150 ease-studio ${
-                      active
-                        ? 'bg-studio-raised font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
-                        : 'text-studio-muted hover:text-studio-secondary'
+                    className={`relative z-10 h-7 w-12 rounded-md font-mono text-xs transition-colors duration-150 ease-studio active:scale-[0.97] ${
+                      active ? 'font-medium text-studio-text' : 'text-studio-muted hover:text-studio-secondary'
                     }`}
                   >
                     {preset.label}
@@ -1265,7 +1379,7 @@ export default function VideoCutterStudio() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-8 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.98]"
+              className="flex h-8 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-[transform,background-color] duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.97]"
             >
               <Upload className="h-4 w-4 text-studio-secondary" strokeWidth={1.5} />
               <span>Upload video</span>
@@ -1309,7 +1423,7 @@ export default function VideoCutterStudio() {
 
         {/* Optional Datacenter Rate-Limit Notice */}
         {streamWarning && mode === 'youtube' && (
-          <div className="flex shrink-0 flex-col gap-2 rounded-xl border border-studio-warning/30 bg-studio-panel px-4 py-2.5 text-xs text-studio-secondary sm:flex-row sm:items-center sm:justify-between">
+          <div className="studio-panel-enter flex shrink-0 flex-col gap-2 rounded-xl border border-studio-warning/30 bg-studio-panel px-4 py-2.5 text-xs text-studio-secondary sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
               <AlertTriangle
                 className="h-4 w-4 shrink-0 text-studio-warning"
@@ -1428,7 +1542,8 @@ export default function VideoCutterStudio() {
                   <button
                     type="button"
                     onClick={togglePreviewLoop}
-                    className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors duration-150 ease-studio active:scale-[0.98] ${
+                    title="Toggle loop preview (Space)"
+                    className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-[transform,background-color,border-color] duration-150 ease-studio active:scale-[0.97] ${
                       isPreviewLooping
                         ? 'border-studio-accent/60 bg-studio-accent text-white'
                         : 'border-[#ededed]/[0.08] bg-studio-raised text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-[#2b2b2e]'
@@ -1440,6 +1555,15 @@ export default function VideoCutterStudio() {
                       <Play className="h-3.5 w-3.5" strokeWidth={1.5} />
                     )}
                     <span>{isPreviewLooping ? 'Stop loop' : 'Preview loop'}</span>
+                    <kbd
+                      className={`hidden rounded px-1 py-0.5 font-mono text-[10px] sm:inline ${
+                        isPreviewLooping
+                          ? 'bg-black/20 text-white/90'
+                          : 'border border-[#ededed]/[0.1] bg-studio-well text-studio-muted'
+                      }`}
+                    >
+                      Space
+                    </kbd>
                   </button>
 
                   <div className="flex items-center gap-2 text-xs text-studio-secondary">
@@ -1475,13 +1599,28 @@ export default function VideoCutterStudio() {
                 </div>
               </div>
 
-              {/* Interactive Dual-Handle Track (full-width calibrated window) */}
+              {/* Interactive Dual-Handle Track (full-width calibrated window + hover scrub timecode) */}
               <div ref={timelineScrollRef} className="w-full">
                 <div
                   ref={timelineTrackRef}
                   onClick={handleTrackClick}
+                  onPointerMove={handleTrackPointerMove}
+                  onPointerLeave={handleTrackPointerLeave}
                   className="relative h-12 w-full cursor-pointer select-none overflow-visible rounded-lg border border-[#ededed]/[0.08] bg-studio-well"
                 >
+                  {/* 60fps Hover Scrub Ghost Cursor + Timecode Tooltip */}
+                  <div
+                    ref={hoverCursorRef}
+                    style={{ opacity: 0, left: '0%' }}
+                    className="pointer-events-none absolute bottom-0 top-0 z-10 w-px bg-[#ededed]/35 transition-opacity duration-150 ease-studio"
+                  >
+                    <span
+                      ref={hoverLabelRef}
+                      className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-[#ededed]/[0.12] bg-studio-panel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-studio-secondary"
+                    >
+                      00:00.000
+                    </span>
+                  </div>
                   {/* Calibrated Ruler Ticks */}
                   <div className="pointer-events-none absolute inset-x-3 inset-y-0 flex items-end justify-between pb-1">
                     {Array.from({ length: tickCount + 1 }).map((_, idx) => (
@@ -1623,9 +1762,13 @@ export default function VideoCutterStudio() {
                   <button
                     type="button"
                     onClick={() => handleSetCurrent('start')}
-                    className="text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text"
+                    title="Set start point to current playhead (I)"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text active:scale-[0.97]"
                   >
-                    Set current
+                    <span>Set current</span>
+                    <kbd className="rounded border border-[#ededed]/[0.1] bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
+                      I
+                    </kbd>
                   </button>
                 </div>
 
@@ -1677,9 +1820,13 @@ export default function VideoCutterStudio() {
                   <button
                     type="button"
                     onClick={() => handleSetCurrent('end')}
-                    className="text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text"
+                    title="Set end point to current playhead (O)"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text active:scale-[0.97]"
                   >
-                    Set current
+                    <span>Set current</span>
+                    <kbd className="rounded border border-[#ededed]/[0.1] bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
+                      O
+                    </kbd>
                   </button>
                 </div>
 
@@ -1803,7 +1950,7 @@ export default function VideoCutterStudio() {
 
             {/* Progress & Export Result Panel */}
             {(isProcessing || exportResult) && (
-              <section className="space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+              <section className="studio-panel-enter space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
                 {isProcessing && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
@@ -1917,7 +2064,7 @@ export default function VideoCutterStudio() {
         </div>
       </main>
 
-      {/* Quiet Toast Stack */}
+      {/* Quiet Toast Stack (Emil @starting-style entrance, click to dismiss) */}
       <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2">
         {toasts.map((t) => {
           const borderTone =
@@ -1927,12 +2074,14 @@ export default function VideoCutterStudio() {
               ? 'border-studio-negative/40'
               : 'border-[#ededed]/[0.12]';
           return (
-            <div
+            <button
               key={t.id}
-              className={`pointer-events-auto max-w-sm rounded-lg border bg-studio-panel px-4 py-2.5 text-xs font-medium text-studio-text ${borderTone}`}
+              type="button"
+              onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
+              className={`studio-toast pointer-events-auto max-w-sm rounded-lg border bg-studio-panel px-4 py-2.5 text-left text-xs font-medium text-studio-text shadow-lg active:scale-[0.98] ${borderTone}`}
             >
               {t.message}
-            </div>
+            </button>
           );
         })}
       </div>

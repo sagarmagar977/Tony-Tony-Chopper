@@ -3,7 +3,9 @@
 @tailwind utilities;
 
 :root {
-  --studio-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --studio-ease: var(--ease-out);
 }
 
 body {
@@ -32,11 +34,17 @@ input[type='range'].zoom-slider::-webkit-slider-thumb {
   background: #ededed;
   border: 2px solid #141415;
   cursor: pointer;
-  transition: transform 150ms var(--studio-ease);
+  transition: transform 150ms var(--ease-out);
 }
 
-input[type='range'].zoom-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.1);
+@media (hover: hover) and (pointer: fine) {
+  input[type='range'].zoom-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.12);
+  }
+}
+
+input[type='range'].zoom-slider::-webkit-slider-thumb:active {
+  transform: scale(0.95);
 }
 
 input[type='range'].zoom-slider::-moz-range-thumb {
@@ -52,13 +60,48 @@ input[type='range'].zoom-slider::-moz-range-thumb {
 .timeline-handle {
   touch-action: none;
   user-select: none;
-  transition: background-color 150ms var(--studio-ease), transform 150ms var(--studio-ease);
+  transition: background-color 150ms var(--ease-out), transform 150ms var(--ease-out);
 }
 
-.timeline-handle:hover,
+@media (hover: hover) and (pointer: fine) {
+  .timeline-handle:hover {
+    background-color: #f06550;
+    transform: scaleX(1.08);
+    z-index: 30;
+  }
+}
+
 .timeline-handle.active {
   background-color: #f06550;
+  transform: scaleX(1.12);
   z-index: 30;
+}
+
+/* Interruptible CSS Entry Transitions (@starting-style — never from scale(0)) */
+.studio-panel-enter {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 180ms var(--ease-out), transform 200ms var(--ease-out);
+}
+
+@starting-style {
+  .studio-panel-enter {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+.studio-toast {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 260ms var(--ease-out), transform 320ms var(--ease-out);
+}
+
+@starting-style {
+  .studio-toast {
+    opacity: 0;
+    transform: translateY(100%) scale(0.96);
+  }
 }
 
 /* Quiet Scrollbar for Zoomed Timeline */
@@ -78,4 +121,13 @@ input[type='range'].zoom-slider::-moz-range-thumb {
 
 .timeline-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(237, 237, 237, 0.3);
+}
+
+/* Respect Reduced Motion (gentler, not broken) */
+@media (prefers-reduced-motion: reduce) {
+  .studio-panel-enter,
+  .studio-toast,
+  .timeline-handle {
+    transition-duration: 1ms !important;
+  }
 }
