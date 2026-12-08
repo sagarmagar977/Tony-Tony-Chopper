@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { spawn } from 'child_process';
 import { Innertube } from 'youtubei.js';
 import {
   buildYtDlpCutCommand,
@@ -30,6 +31,139 @@ const STREAM_FETCH_HEADERS = {
     'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)',
   'Accept-Language': 'en-US,en;q=0.9',
 };
+
+let ytDlpAvailableCache: boolean | null = null;
+
+async function hasLocalYtDlp(): Promise<boolean> {
+  if (ytDlpAvailableCache !== null) return ytDlpAvailableCache;
+  return new Promise((resolve) => {
+    const proc = spawn('yt-dlp', ['--version'], { stdio: 'ignore' });
+    proc.on('error', () => {
+      ytDlpAvailableCache = false;
+      resolve(false);
+    });
+    proc.on('close', (code) => {
+      ytDlpAvailableCache = code === 0;
+      resolve(code === 0);
+    });
+  });
+}
+
+async function tryCobaltStream(
+  videoId: string,
+  type: 'muxed' | 'video' | 'audio',
+  quality: VideoResolution,
+  signal: AbortSignal
+): Promise<NextResponse | null> {
+  const cobaltBase = process.env.COBALT_API_URL?.trim().replace(/\/+$/, '');
+  if (!cobaltBase) return null;
+
+  try {
+    const res = await fetch(`${cobaltBase}/`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(process.env.COBALT_API_KEY
+          ? { Authorization: `Api-Key ${process.env.COBALT_API_KEY}` }
+          : {}),
+      },
+      body: JSON.stringify({
+        url: `https://www.youtube.com/watch?v=${videoId}`,
+        downloadMode: type === 'audio' ? 'audio' : 'auto',
+        videoQuality: quality.replace('p', ''),
+        audioFormat: 'mp3',
+      }),
+      signal,
+    });
+
+    if (!res.ok) return null;
+    const data = (await res.json()) as { status?: string; url?: string };
+    if (!data.url) return null;
+
+    const mediaRes = await fetch(data.url, { signal });
+    if (!mediaRes.ok || !mediaRes.body) return null;
+
+    const headers: Record<string, string> = {
+      'Content-Type':
+        mediaRes.headers.get('content-type') || (type === 'audio' ? 'audio/mpeg' : 'video/mp4'),
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Cache-Control': 'no-store',
+      'X-Stream-Provider': 'cobalt',
+    };
+    const len = mediaRes.headers.get('content-length');
+    if (len) headers['Content-Length'] = len;
+
+    return new NextResponse(mediaRes.body, { status: 200, headers });
+  } catch {
+    return null;
+  }
+}
+
+function streamViaLocalYtDlp(
+  videoId: string,
+  type: 'muxed' | 'video' | 'audio',
+  targetHeight: number,
+  signal: AbortSignal
+): NextResponse {
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+  const formatSelector =
+    type === 'audio'
+      ? 'bestaudio[ext=m4a]/bestaudio'
+      : type === 'muxed'
+      ? `best[height<=${targetHeight}][ext=mp4]/best[height<=${targetHeight}]`
+      : `bestvideo[height<=${targetHeight}][ext=mp4]/bestvideo[height<=${targetHeight}]`;
+
+  const proc = spawn('yt-dlp', ['-f', formatSelector, '-o', '-', '--no-playlist', '--quiet', url], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  const webStream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let closed = false;
+      const finish = () => {
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            // Already closed
+          }
+        }
+      };
+
+      signal.addEventListener('abort', () => {
+        proc.kill('SIGKILL');
+        finish();
+      });
+
+      proc.stdout.on('data', (chunk: Buffer) => {
+        if (!closed) controller.enqueue(new Uint8Array(chunk));
+      });
+
+      proc.stdout.on('end', finish);
+      proc.on('error', (err) => {
+        if (!closed) {
+          closed = true;
+          controller.error(err);
+        }
+      });
+    },
+    cancel() {
+      proc.kill('SIGKILL');
+    },
+  });
+
+  return new NextResponse(webStream, {
+    status: 200,
+    headers: {
+      'Content-Type': type === 'audio' ? 'audio/mp4' : 'video/mp4',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Cache-Control': 'no-store',
+      'X-Stream-Provider': 'yt-dlp',
+    },
+  });
+}
 
 let innertubePromise: Promise<Innertube> | null = null;
 
@@ -272,6 +406,18 @@ export async function GET(request: NextRequest) {
 
   const targetHeight = HEIGHT_MAP[qualityParam] || 1080;
 
+  // 1. Prefer local yt-dlp binary when available (localhost / self-hosted Docker)
+  if (await hasLocalYtDlp()) {
+    return streamViaLocalYtDlp(videoId, typeParam, targetHeight, request.signal);
+  }
+
+  // 2. Use external Cobalt API if COBALT_API_URL is configured (Vercel production)
+  const cobaltRes = await tryCobaltStream(videoId, typeParam, qualityParam, request.signal);
+  if (cobaltRes) {
+    return cobaltRes;
+  }
+
+  // 3. Fallback to pure-JS youtubei.js chunked streaming
   try {
     const { allFormats } = await fetchBasicInfoWithClients(videoId);
     const chosen = selectOptimalFormat(allFormats, typeParam, targetHeight);
@@ -286,14 +432,100 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const rangeHeader = request.headers.get('range');
-    const upstreamHeaders: Record<string, string> = {
-      ...STREAM_FETCH_HEADERS,
-      ...(rangeHeader ? { Range: rangeHeader } : {}),
+    const totalLength = Number(chosen.content_length || 0);
+    const mimeBase =
+      chosen.mime_type?.split(';')[0] ||
+      (typeParam === 'audio' ? 'audio/mp4' : 'video/mp4');
+
+    const responseHeaders: Record<string, string> = {
+      'Content-Type': mimeBase,
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'X-Selected-Resolution': chosen.quality_label || `${chosen.height || 0}p`,
+      'X-Has-Audio': String(Boolean(chosen.has_audio)),
+      'X-Has-Video': String(Boolean(chosen.has_video)),
     };
 
+    // YouTube IOS CDN returns HTTP 403 on unbounded GETs or >= 1MB ranges,
+    // but serves <= 512KB ?range=start-end chunks cleanly with HTTP 200.
+    if (totalLength > 0) {
+      const chunkSize = totalLength < 5_000_000 ? 262_144 : 524_288; // 256 KB or 512 KB
+      const firstEnd = Math.min(chunkSize - 1, totalLength - 1);
+      const sep = chosen.url.includes('?') ? '&' : '?';
+
+      const firstChunkRes = await fetch(`${chosen.url}${sep}range=0-${firstEnd}`, {
+        signal: request.signal,
+      });
+
+      if (!firstChunkRes.ok) {
+        const rateLimited = firstChunkRes.status === 403 || firstChunkRes.status === 429;
+        return NextResponse.json(
+          {
+            error: `YouTube CDN rejected stream chunk (HTTP ${firstChunkRes.status}).`,
+            rateLimited,
+            ytDlpCommand: buildYtDlpCutCommand(videoId, qualityParam, 'MP4', startParam, endParam),
+          },
+          { status: rateLimited ? 429 : 502 }
+        );
+      }
+
+      const firstBytes = new Uint8Array(await firstChunkRes.arrayBuffer());
+      responseHeaders['Content-Length'] = String(totalLength);
+
+      let offset = firstEnd + 1;
+      let sentFirst = false;
+
+      const chunkedStream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (!sentFirst) {
+            sentFirst = true;
+            controller.enqueue(firstBytes);
+            if (offset >= totalLength) {
+              controller.close();
+            }
+            return;
+          }
+
+          if (request.signal.aborted || offset >= totalLength) {
+            controller.close();
+            return;
+          }
+
+          const end = Math.min(offset + chunkSize - 1, totalLength - 1);
+          try {
+            const res = await fetch(`${chosen.url}${sep}range=${offset}-${end}`, {
+              signal: request.signal,
+            });
+            if (!res.ok) {
+              controller.error(new Error(`YouTube CDN chunk failed (HTTP ${res.status})`));
+              return;
+            }
+            const buf = new Uint8Array(await res.arrayBuffer());
+            offset = end + 1;
+            controller.enqueue(buf);
+            if (offset >= totalLength) {
+              controller.close();
+            }
+          } catch (chunkErr) {
+            if (request.signal.aborted) {
+              controller.close();
+            } else {
+              controller.error(chunkErr);
+            }
+          }
+        },
+      });
+
+      return new NextResponse(chunkedStream, {
+        status: 200,
+        headers: responseHeaders,
+      });
+    }
+
+    // Fallback for streams without content_length metadata
     const upstreamRes = await fetch(chosen.url, {
-      headers: upstreamHeaders,
+      headers: STREAM_FETCH_HEADERS,
       signal: request.signal,
     });
 
@@ -307,33 +539,6 @@ export async function GET(request: NextRequest) {
         },
         { status: rateLimited ? 429 : 502 }
       );
-    }
-
-    const mimeBase =
-      chosen.mime_type?.split(';')[0] ||
-      upstreamRes.headers.get('content-type') ||
-      (typeParam === 'audio' ? 'audio/mp4' : 'video/mp4');
-
-    const responseHeaders: Record<string, string> = {
-      'Content-Type': mimeBase,
-      'Cross-Origin-Resource-Policy': 'same-origin',
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': 'no-store',
-      'X-Selected-Resolution': chosen.quality_label || `${chosen.height || 0}p`,
-      'X-Has-Audio': String(Boolean(chosen.has_audio)),
-      'X-Has-Video': String(Boolean(chosen.has_video)),
-    };
-
-    const upstreamLength =
-      upstreamRes.headers.get('content-length') ||
-      (chosen.content_length ? String(chosen.content_length) : '');
-    if (upstreamLength) {
-      responseHeaders['Content-Length'] = upstreamLength;
-    }
-
-    const contentRange = upstreamRes.headers.get('content-range');
-    if (contentRange) {
-      responseHeaders['Content-Range'] = contentRange;
     }
 
     return new NextResponse(upstreamRes.body, {
