@@ -1316,9 +1316,9 @@ export default function VideoCutterStudio() {
   const isAudioFormat = outputFormat === 'MP3' || outputFormat === 'WAV';
 
   const embedSrc = origin
-    ? `https://www.youtube-nocookie.com/embed/${videoId}?enablejsapi=1&origin=${encodeURIComponent(
-      origin
-    )}&rel=0&modestbranding=1&playsinline=1`
+    ? `https://www.youtube.com/embed/${videoId}?enablejsapi=1&origin=${encodeURIComponent(
+        origin
+      )}&rel=0&modestbranding=1&playsinline=1`
     : '';
 
   return (
@@ -1471,7 +1471,6 @@ export default function VideoCutterStudio() {
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                       className="h-full w-full border-0"
-                      {...({ credentialless: '' } as Record<string, string>)}
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center bg-studio-well text-sm text-studio-muted">

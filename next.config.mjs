@@ -19,17 +19,13 @@ const nextConfig = {
   async headers() {
     return [
       {
-        // credentialless COEP + same-origin COOP unlocks SharedArrayBuffer for FFmpeg.wasm
-        // without blocking cross-origin YouTube IFrame API scripts, thumbnails, or credentialless embeds.
+        // Keep COOP without COEP: credentialless so YouTube embeds retain normal
+        // browser trust/cookies on *.vercel.app; FFmpeg.wasm uses single-threaded @ffmpeg/core.
         source: '/(.*)',
         headers: [
           {
             key: 'Cross-Origin-Opener-Policy',
-            value: 'same-origin',
-          },
-          {
-            key: 'Cross-Origin-Embedder-Policy',
-            value: 'credentialless',
+            value: 'same-origin-allow-popups',
           },
         ],
       },
