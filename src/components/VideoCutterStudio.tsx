@@ -11,7 +11,6 @@ import {
   Link2,
   Loader2,
   Play,
-  Scissors,
   Square,
   Terminal,
   Upload,
@@ -1301,11 +1300,17 @@ export default function VideoCutterStudio() {
       {/* Top Studio Bar (48px height) */}
       <header className="sticky top-0 z-40 shrink-0 border-b border-[#ededed]/[0.08] bg-studio-well/95 backdrop-blur-sm">
         <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-4 px-4">
-          {/* Flat Product Mark */}
-          <div className="flex shrink-0 items-center gap-2">
-            <Scissors className="h-4 w-4 text-studio-text" strokeWidth={1.5} />
+          {/* Product Brand Mark */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            <img
+              src="/chopper-logo.jpg"
+              alt="Tony-Tony-Chopper"
+              width={28}
+              height={28}
+              className="h-7 w-7 rounded-md border border-[#ededed]/[0.12] object-cover"
+            />
             <span className="text-sm font-semibold tracking-tight text-studio-text">
-              ClipForge
+              Tony-Tony-Chopper
             </span>
           </div>
 
@@ -1475,7 +1480,7 @@ export default function VideoCutterStudio() {
                       ref={ytIframeRef}
                       id="clipforge-yt-player"
                       src={embedSrc}
-                      title="ClipForge video monitor"
+                      title="Tony-Tony-Chopper video monitor"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                       className="h-full w-full border-0"

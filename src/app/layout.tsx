@@ -17,9 +17,14 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'ClipForge Studio — Millisecond Video & YouTube Trimmer',
+  title: 'Tony-Tony-Chopper — YouTube Video, Audio & Millisecond Clipper',
   description:
     'Frame-exact YouTube and local video trimmer with millisecond A/B timeline scrubbing, loop preview, and in-browser FFmpeg export.',
+  icons: {
+    icon: '/chopper-logo.jpg',
+    shortcut: '/chopper-logo.jpg',
+    apple: '/chopper-logo.jpg',
+  },
 };
 
 export default function RootLayout({
