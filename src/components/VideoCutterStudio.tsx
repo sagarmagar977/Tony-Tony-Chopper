@@ -217,7 +217,11 @@ export default function VideoCutterStudio() {
   const [endInputText, setEndInputText] = useState<string>('00:14.000');
   const [startInputError, setStartInputError] = useState<boolean>(false);
   const [endInputError, setEndInputError] = useState<boolean>(false);
-  const [zoom, setZoom] = useState<number>(1.0);
+  const [zoomPercent, setZoomPercent] = useState<number>(0);
+  const [viewWindow, setViewWindow] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 60.0,
+  });
   const [isPreviewLooping, setIsPreviewLooping] = useState<boolean>(false);
   const [draggingHandle, setDraggingHandle] = useState<'start' | 'end' | null>(null);
 
@@ -249,6 +253,8 @@ export default function VideoCutterStudio() {
     duration,
     startTime,
     endTime,
+    viewStart: 0,
+    viewEnd: 60.0,
     currentTime: 10.0,
     isPreviewLooping,
   });
@@ -258,8 +264,46 @@ export default function VideoCutterStudio() {
     stateRef.current.duration = duration;
     stateRef.current.startTime = startTime;
     stateRef.current.endTime = endTime;
+    stateRef.current.viewStart = viewWindow.start;
+    stateRef.current.viewEnd = viewWindow.end;
     stateRef.current.isPreviewLooping = isPreviewLooping;
-  }, [mode, duration, startTime, endTime, isPreviewLooping]);
+  }, [mode, duration, startTime, endTime, viewWindow, isPreviewLooping]);
+
+  // Compute visible [viewStart, viewEnd] window from 0% (full video) to 100% (A-B fills ~88% of track)
+  const computeViewWindow = useCallback(
+    (pct: number, dur: number, a: number, b: number) => {
+      const safeDur = Math.max(0.1, dur);
+      const clampedPct = Math.max(0, Math.min(100, pct));
+      if (clampedPct <= 0) {
+        return { start: 0, end: safeDur };
+      }
+
+      const clipSpan = Math.max(0.05, b - a);
+      // At 100%, A-B spans ~88% of the timeline width (6% margin each side for easy handle grabs)
+      const targetSpan = Math.min(safeDur, Math.max(0.25, clipSpan / 0.88));
+      const t = clampedPct / 100;
+      const visibleSpan = safeDur * Math.pow(targetSpan / safeDur, t);
+
+      const mid = (a + b) / 2;
+      let vStart = mid - visibleSpan / 2;
+      let vEnd = mid + visibleSpan / 2;
+
+      if (vStart < 0) {
+        vEnd = Math.min(safeDur, vEnd - vStart);
+        vStart = 0;
+      }
+      if (vEnd > safeDur) {
+        vStart = Math.max(0, vStart - (vEnd - safeDur));
+        vEnd = safeDur;
+      }
+
+      return {
+        start: Number(vStart.toFixed(3)),
+        end: Number(Math.max(vStart + 0.05, vEnd).toFixed(3)),
+      };
+    },
+    []
+  );
 
   const showToast = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -322,11 +366,11 @@ export default function VideoCutterStudio() {
       liveClockRef.current.textContent = formatTimeMs(clamped);
     }
     if (playheadNeedleRef.current) {
-      const pct = Math.max(
-        0,
-        Math.min(100, (clamped / Math.max(0.1, stateRef.current.duration)) * 100)
-      );
-      playheadNeedleRef.current.style.left = `${pct}%`;
+      const span = Math.max(0.05, stateRef.current.viewEnd - stateRef.current.viewStart);
+      const rawPct = ((clamped - stateRef.current.viewStart) / span) * 100;
+      const inView = rawPct >= 0 && rawPct <= 100;
+      playheadNeedleRef.current.style.opacity = inView ? '1' : '0';
+      playheadNeedleRef.current.style.left = `${Math.max(0, Math.min(100, rawPct))}%`;
     }
   }, []);
 
@@ -387,6 +431,8 @@ export default function VideoCutterStudio() {
           setEndTime(nextEnd);
           setStartInputText(formatTimeMs(nextStart));
           setEndInputText(formatTimeMs(nextEnd));
+          setZoomPercent(0);
+          setViewWindow({ start: 0, end: data.durationSeconds });
         }
 
         if (data.warning || !data.streamAvailable) {
@@ -431,6 +477,8 @@ export default function VideoCutterStudio() {
               setEndTime(nextEnd);
               setStartInputText(formatTimeMs(nextStart));
               setEndInputText(formatTimeMs(nextEnd));
+              setZoomPercent(0);
+              setViewWindow({ start: 0, end: d });
             }
             const vData = event.target.getVideoData();
             if (vData?.title) setVideoTitle(vData.title);
@@ -490,9 +538,11 @@ export default function VideoCutterStudio() {
         liveClockRef.current.textContent = formatTimeMs(now);
       }
       if (playheadNeedleRef.current) {
-        const dur = Math.max(0.1, stateRef.current.duration);
-        const pct = Math.max(0, Math.min(100, (now / dur) * 100));
-        playheadNeedleRef.current.style.left = `${pct}%`;
+        const span = Math.max(0.05, stateRef.current.viewEnd - stateRef.current.viewStart);
+        const rawPct = ((now - stateRef.current.viewStart) / span) * 100;
+        const inView = rawPct >= 0 && rawPct <= 100;
+        playheadNeedleRef.current.style.opacity = inView ? '1' : '0';
+        playheadNeedleRef.current.style.left = `${Math.max(0, Math.min(100, rawPct))}%`;
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -565,6 +615,8 @@ export default function VideoCutterStudio() {
     setEndTime(nextEnd);
     setStartInputText(formatTimeMs(0));
     setEndInputText(formatTimeMs(nextEnd));
+    setZoomPercent(0);
+    setViewWindow({ start: 0, end: d });
     seekPlayer(0);
     showToast(`Loaded local video (${formatTimeMs(d)})`, 'success');
   };
@@ -599,7 +651,8 @@ export default function VideoCutterStudio() {
     if (!track) return 0;
     const rect = track.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    return Number((ratio * stateRef.current.duration).toFixed(3));
+    const { viewStart, viewEnd } = stateRef.current;
+    return Number((viewStart + ratio * Math.max(0.05, viewEnd - viewStart)).toFixed(3));
   }, []);
 
   useEffect(() => {
@@ -642,17 +695,10 @@ export default function VideoCutterStudio() {
     seekPlayer(getTimeFromClientX(e.clientX));
   };
 
-  const handleZoomChange = (nextZoom: number) => {
-    setZoom(nextZoom);
-    window.requestAnimationFrame(() => {
-      const scrollEl = timelineScrollRef.current;
-      const trackEl = timelineTrackRef.current;
-      if (!scrollEl || !trackEl) return;
-      const midRatio = ((startTime + endTime) / 2) / Math.max(0.1, duration);
-      const trackWidth = trackEl.offsetWidth;
-      const viewportWidth = scrollEl.offsetWidth;
-      scrollEl.scrollLeft = Math.max(0, midRatio * trackWidth - viewportWidth / 2);
-    });
+  const handleZoomChange = (nextPct: number) => {
+    const clamped = Math.max(0, Math.min(100, nextPct));
+    setZoomPercent(clamped);
+    setViewWindow(computeViewWindow(clamped, duration, startTime, endTime));
   };
 
   const nudgeTime = (which: 'start' | 'end', deltaSeconds: number) => {
@@ -1085,12 +1131,14 @@ export default function VideoCutterStudio() {
     }
   };
 
-  // Derived timeline geometry
-  const safeDuration = Math.max(0.1, duration);
-  const startPct = Math.max(0, Math.min(100, (startTime / safeDuration) * 100));
-  const endPct = Math.max(startPct, Math.min(100, (endTime / safeDuration) * 100));
+  // Derived timeline geometry (mapped cleanly to visible [viewStart, viewEnd] window)
+  const viewStart = viewWindow.start;
+  const viewEnd = Math.max(viewStart + 0.05, viewWindow.end);
+  const viewSpan = viewEnd - viewStart;
+  const startPct = Math.max(0, Math.min(100, ((startTime - viewStart) / viewSpan) * 100));
+  const endPct = Math.max(startPct, Math.min(100, ((endTime - viewStart) / viewSpan) * 100));
   const clipDuration = Math.max(0, endTime - startTime);
-  const tickCount = Math.min(90, Math.max(20, Math.round(24 * zoom)));
+  const tickCount = 40;
   const isAudioFormat = outputFormat === 'MP3' || outputFormat === 'WAV';
 
   const embedSrc = origin
@@ -1304,7 +1352,9 @@ export default function VideoCutterStudio() {
                   </span>
                   <span className="text-studio-muted">·</span>
                   <span className="truncate font-medium text-studio-text">{videoTitle}</span>
-                  <span className="hidden text-studio-muted xl:inline">· {videoAuthor}</span>
+                  <span className="hidden shrink-0 whitespace-nowrap text-studio-muted xl:inline">
+                    · {videoAuthor}
+                  </span>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-3">
@@ -1355,33 +1405,37 @@ export default function VideoCutterStudio() {
                   </div>
                 </div>
 
-                {/* Zoom Slider (1x to 25x) */}
+                {/* Precision Zoom Slider (0% full video → 100% A–B fills track) */}
                 <div className="flex items-center gap-2.5">
                   <ZoomIn className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
                   <span className="text-xs text-studio-secondary">Zoom</span>
                   <input
                     type="range"
-                    min={1}
-                    max={25}
-                    step={0.5}
-                    value={zoom}
-                    onChange={(e) => handleZoomChange(Number.parseFloat(e.target.value))}
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={zoomPercent}
+                    onChange={(e) => handleZoomChange(Number.parseInt(e.target.value, 10))}
                     className="zoom-slider w-24 sm:w-32"
-                    aria-label="Timeline zoom"
+                    aria-label="Timeline zoom percentage"
                   />
-                  <span className="w-9 text-right font-mono text-xs tabular-nums text-studio-secondary">
-                    {zoom.toFixed(1)}x
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleZoomChange(zoomPercent >= 100 ? 0 : 100)}
+                    title="Toggle 0% full video / 100% fit A–B selection"
+                    className="w-11 rounded border border-[#ededed]/[0.08] bg-studio-well px-1.5 py-0.5 text-center font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text"
+                  >
+                    {zoomPercent}%
+                  </button>
                 </div>
               </div>
 
-              {/* Interactive Dual-Handle Track */}
-              <div ref={timelineScrollRef} className="timeline-scroll w-full overflow-x-auto pb-1">
+              {/* Interactive Dual-Handle Track (full-width calibrated window) */}
+              <div ref={timelineScrollRef} className="w-full">
                 <div
                   ref={timelineTrackRef}
                   onClick={handleTrackClick}
-                  style={{ width: `${zoom * 100}%` }}
-                  className="relative h-12 cursor-pointer select-none overflow-visible rounded-lg border border-[#ededed]/[0.08] bg-studio-well"
+                  className="relative h-12 w-full cursor-pointer select-none overflow-visible rounded-lg border border-[#ededed]/[0.08] bg-studio-well"
                 >
                   {/* Calibrated Ruler Ticks */}
                   <div className="pointer-events-none absolute inset-x-3 inset-y-0 flex items-end justify-between pb-1">
@@ -1475,7 +1529,7 @@ export default function VideoCutterStudio() {
                 </div>
               </div>
 
-              {/* Calibrated A/B Keycap Readout Strip */}
+              {/* Calibrated A/B Keycap Readout & Visible Window Range */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-4">
                   <span className="inline-flex items-center gap-2 font-mono tabular-nums text-studio-text">
@@ -1491,8 +1545,8 @@ export default function VideoCutterStudio() {
                     {formatTimeMs(endTime)}
                   </span>
                 </div>
-                <span className="hidden text-studio-muted sm:inline">
-                  Click track to seek · Arrow keys on handles nudge ±10ms
+                <span className="font-mono text-[11px] tabular-nums text-studio-muted">
+                  View {formatTimeMs(viewStart)} – {formatTimeMs(viewEnd)}
                 </span>
               </div>
             </section>
