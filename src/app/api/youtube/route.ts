@@ -561,6 +561,11 @@ export async function POST(request: NextRequest) {
       const rateLimited = isRateLimitOrBotError(errMsg);
       const oembed = await fetchOEmbedFallback(videoId).catch(() => null);
 
+      const hasExternalExtractor = Boolean(
+        (process.env.RAPIDAPI_KEY || process.env.X_RAPIDAPI_KEY || '').trim() ||
+          (process.env.COBALT_API_URL || '').trim()
+      );
+
       if (oembed) {
         return NextResponse.json({
           videoId,
@@ -570,11 +575,13 @@ export async function POST(request: NextRequest) {
           durationSeconds: 0,
           availableResolutions: [...STANDARD_RESOLUTIONS],
           muxedResolutions: [],
-          streamAvailable: false,
-          rateLimited,
-          warning: rateLimited
-            ? 'YouTube rate-limited server stream extraction. IFrame preview is active; copy yt-dlp or upload a local file.'
-            : errMsg,
+          streamAvailable: hasExternalExtractor,
+          rateLimited: hasExternalExtractor ? false : rateLimited,
+          warning: hasExternalExtractor
+            ? undefined
+            : rateLimited
+              ? 'YouTube rate-limited server stream extraction. IFrame preview is active; copy yt-dlp or upload a local file.'
+              : errMsg,
           ytDlpCommand: buildYtDlpCutCommand(videoId, '1080p', 'MP4'),
         });
       }

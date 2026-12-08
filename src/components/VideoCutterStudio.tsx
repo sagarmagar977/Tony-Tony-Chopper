@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
   Check,
   ChevronDown,
@@ -202,7 +201,6 @@ export default function VideoCutterStudio() {
     ...STANDARD_RESOLUTIONS,
   ]);
   const [muxedResolutions, setMuxedResolutions] = useState<VideoResolution[]>([]);
-  const [streamWarning, setStreamWarning] = useState<string | null>(null);
   const [isLoadingMeta, setIsLoadingMeta] = useState<boolean>(false);
   const [origin, setOrigin] = useState<string>('');
   const [isMultiThreadWasm, setIsMultiThreadWasm] = useState<boolean>(false);
@@ -440,7 +438,6 @@ export default function VideoCutterStudio() {
       }
 
       setIsLoadingMeta(true);
-      setStreamWarning(null);
 
       try {
         const res = await fetch('/api/youtube/info', {
@@ -452,10 +449,6 @@ export default function VideoCutterStudio() {
         const data = (await res.json()) as YouTubeInfoResponse;
 
         if (!res.ok) {
-          setStreamWarning(
-            data.error ||
-            'YouTube stream proxy unavailable. Preview remains active; use yt-dlp or upload a local file.'
-          );
           return null;
         }
 
@@ -478,18 +471,8 @@ export default function VideoCutterStudio() {
           setViewWindow({ start: 0, end: data.durationSeconds });
         }
 
-        if (data.warning || !data.streamAvailable) {
-          setStreamWarning(
-            data.warning ||
-            'Direct stream extraction is rate-limited on this IP. Preview is active; copy yt-dlp or upload a local file.'
-          );
-        }
-
         return data;
       } catch {
-        setStreamWarning(
-          'Could not reach /api/youtube/info. Preview remains active and local file trimming works offline.'
-        );
         return null;
       } finally {
         setIsLoadingMeta(false);
@@ -644,7 +627,6 @@ export default function VideoCutterStudio() {
     setMode('local');
     setVideoTitle(file.name.replace(/\.[^/.]+$/, ''));
     setVideoAuthor(`${(file.size / (1024 * 1024)).toFixed(1)} MB local`);
-    setStreamWarning(null);
     setExportResult(null);
   };
 
@@ -1293,7 +1275,6 @@ export default function VideoCutterStudio() {
             isChop ? endTime : undefined
           );
 
-        setStreamWarning(message);
         setExportResult((prev) => {
           if (prev?.blobUrl) URL.revokeObjectURL(prev.blobUrl);
           return {
@@ -1471,46 +1452,6 @@ export default function VideoCutterStudio() {
             {isLoadingMeta ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} /> : 'Load'}
           </button>
         </form>
-
-        {/* Optional Datacenter Rate-Limit Notice */}
-        {streamWarning && mode === 'youtube' && (
-          <div className="studio-panel-enter flex shrink-0 flex-col gap-2 rounded-xl border border-studio-warning/30 bg-studio-panel px-4 py-2.5 text-xs text-studio-secondary sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2">
-              <AlertTriangle
-                className="h-4 w-4 shrink-0 text-studio-warning"
-                strokeWidth={1.5}
-              />
-              <span className="line-clamp-1">{streamWarning}</span>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  copyToClipboard(
-                    buildYtDlpCutCommand(videoId, resolution, outputFormat, startTime, endTime),
-                    'warn-ytdlp',
-                    'Copied yt-dlp command'
-                  )
-                }
-                className="flex h-7 items-center gap-1.5 rounded-md border border-[#ededed]/[0.08] bg-studio-raised px-2.5 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-[#2b2b2e]"
-              >
-                {copiedId === 'warn-ytdlp' ? (
-                  <Check className="h-3.5 w-3.5 text-studio-positive" strokeWidth={1.5} />
-                ) : (
-                  <Terminal className="h-3.5 w-3.5 text-studio-secondary" strokeWidth={1.5} />
-                )}
-                <span>Copy yt-dlp</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="h-7 rounded-md border border-[#ededed]/[0.08] bg-studio-raised px-2.5 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-[#2b2b2e]"
-              >
-                Upload local
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* 12-Column Single-Screen Desktop Workstation Grid */}
         <div className="grid flex-1 grid-cols-1 gap-3 lg:min-h-0 lg:grid-cols-12">
