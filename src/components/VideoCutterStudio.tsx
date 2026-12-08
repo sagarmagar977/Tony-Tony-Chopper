@@ -11,10 +11,12 @@ import {
   Film,
   Link2,
   Loader2,
+  Moon,
   Music,
   Play,
   Scissors,
   Square,
+  Sun,
   Terminal,
   Upload,
   ZoomIn,
@@ -206,6 +208,7 @@ export default function VideoCutterStudio() {
   const [isLoadingMeta, setIsLoadingMeta] = useState<boolean>(false);
   const [origin, setOrigin] = useState<string>('');
   const [isMultiThreadWasm, setIsMultiThreadWasm] = useState<boolean>(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
 
   // Local file state
   const [localFile, setLocalFile] = useState<File | null>(null);
@@ -356,13 +359,26 @@ export default function VideoCutterStudio() {
     }, 3400);
   }, []);
 
-  // Capture browser origin & SharedArrayBuffer capability after mount
+  // Capture browser origin, SharedArrayBuffer capability, and saved theme after mount
   useEffect(() => {
     setOrigin(window.location.origin);
     setIsMultiThreadWasm(
       typeof SharedArrayBuffer !== 'undefined' && Boolean(window.crossOriginIsolated)
     );
+    const currentTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    setTheme(currentTheme);
   }, []);
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      window.localStorage.setItem('ttc-theme', next);
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -1342,20 +1358,20 @@ export default function VideoCutterStudio() {
 
   return (
     <div className="flex min-h-screen flex-col bg-studio-bg text-studio-text selection:bg-studio-accent selection:text-white lg:h-screen lg:overflow-hidden">
-      {/* Top Studio Bar (56px height) */}
-      <header className="sticky top-0 z-40 shrink-0 border-b border-[#ededed]/[0.08] bg-studio-well/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-4">
-          {/* TubeChop-style Product Brand Mark */}
+      {/* Top Studio Bar (64px height) */}
+      <header className="sticky top-0 z-40 shrink-0 border-b border-studio-border bg-studio-well/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4">
+          {/* Enlarged Transparent Chopper + TubeChop-style Brand */}
           <div className="flex shrink-0 items-center gap-3">
             <img
-              src="/chopper-logo.jpg"
+              src="/chopper-logo.png"
               alt="Tony-Tony-Chopper"
-              width={36}
-              height={36}
-              className="h-9 w-9 rounded-lg border border-[#ededed]/[0.14] object-cover"
+              width={56}
+              height={56}
+              className="h-14 w-14 shrink-0 select-none object-contain"
             />
-            <div className="flex items-center gap-1.5 text-base font-semibold tracking-tight sm:text-lg">
-              <span className="rounded-md bg-studio-accent px-2 py-0.5 leading-tight text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+            <div className="flex items-center gap-1.5 text-lg font-semibold tracking-tight sm:text-xl">
+              <span className="rounded-md bg-studio-accent px-2.5 py-0.5 leading-tight text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
                 Tony-Tony
               </span>
               <span className="leading-tight text-studio-text">Chopper</span>
@@ -1374,13 +1390,13 @@ export default function VideoCutterStudio() {
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 placeholder="Paste YouTube URL or video ID"
-                className="h-8 w-full rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-9 pr-3 text-xs text-studio-text placeholder:text-studio-muted transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                className="h-8 w-full rounded-lg border border-studio-border bg-studio-raised pl-9 pr-3 text-xs text-studio-text placeholder:text-studio-muted transition-colors duration-150 ease-studio focus:border-studio-borderStrong focus:outline-none"
               />
             </div>
             <button
               type="submit"
               disabled={isLoadingMeta}
-              className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.98] disabled:opacity-50"
+              className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-studio-border bg-studio-raised px-3 text-xs font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors duration-150 ease-studio hover:bg-studio-raisedHover active:scale-[0.98] disabled:opacity-50"
             >
               {isLoadingMeta ? (
                 <Loader2 className="h-4 w-4 animate-spin text-studio-secondary" strokeWidth={1.5} />
@@ -1395,7 +1411,7 @@ export default function VideoCutterStudio() {
             <div
               role="group"
               aria-label="Quick format presets"
-              className="relative hidden grid-cols-3 items-center rounded-lg border border-[#ededed]/[0.08] bg-studio-panel p-0.5 sm:grid"
+              className="relative hidden grid-cols-3 items-center rounded-lg border border-studio-border bg-studio-panel p-0.5 sm:grid"
             >
               {QUICK_PRESETS.some((p) => p.format === outputFormat) && (
                 <div
@@ -1430,10 +1446,24 @@ export default function VideoCutterStudio() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-8 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-[transform,background-color] duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.97]"
+              className="studio-raised-btn flex h-8 items-center gap-2 rounded-lg border border-studio-border bg-studio-raised px-3 text-xs font-medium text-studio-text transition-[transform,background-color] duration-150 ease-studio hover:bg-studio-raisedHover active:scale-[0.97]"
             >
               <Upload className="h-4 w-4 text-studio-secondary" strokeWidth={1.5} />
-              <span>Upload video</span>
+              <span className="hidden sm:inline">Upload video</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="studio-raised-btn flex h-8 w-8 items-center justify-center rounded-lg border border-studio-border bg-studio-raised text-studio-secondary transition-[transform,background-color,color] duration-150 ease-studio hover:bg-studio-raisedHover hover:text-studio-text active:scale-[0.97]"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4" strokeWidth={1.5} />
+              ) : (
+                <Moon className="h-4 w-4" strokeWidth={1.5} />
+              )}
             </button>
             <input
               ref={fileInputRef}
@@ -1460,13 +1490,13 @@ export default function VideoCutterStudio() {
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
               placeholder="Paste YouTube URL or video ID"
-              className="h-9 w-full rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-9 pr-3 text-sm text-studio-text placeholder:text-studio-muted focus:border-[#ededed]/25 focus:outline-none"
+              className="h-9 w-full rounded-lg border border-studio-border bg-studio-raised pl-9 pr-3 text-sm text-studio-text placeholder:text-studio-muted focus:border-studio-borderStrong focus:outline-none"
             />
           </div>
           <button
             type="submit"
             disabled={isLoadingMeta}
-            className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-4 text-sm font-medium text-studio-text"
+            className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-studio-border bg-studio-raised px-4 text-sm font-medium text-studio-text"
           >
             {isLoadingMeta ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} /> : 'Load'}
           </button>
@@ -1492,7 +1522,7 @@ export default function VideoCutterStudio() {
                     'Copied yt-dlp command'
                   )
                 }
-                className="flex h-7 items-center gap-1.5 rounded-md border border-[#ededed]/[0.08] bg-studio-raised px-2.5 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-[#2b2b2e]"
+                className="flex h-7 items-center gap-1.5 rounded-md border border-studio-border bg-studio-raised px-2.5 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-studio-raisedHover"
               >
                 {copiedId === 'warn-ytdlp' ? (
                   <Check className="h-3.5 w-3.5 text-studio-positive" strokeWidth={1.5} />
@@ -1504,7 +1534,7 @@ export default function VideoCutterStudio() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="h-7 rounded-md border border-[#ededed]/[0.08] bg-studio-raised px-2.5 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-[#2b2b2e]"
+                className="h-7 rounded-md border border-studio-border bg-studio-raised px-2.5 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-studio-raisedHover"
               >
                 Upload local
               </button>
@@ -1517,7 +1547,7 @@ export default function VideoCutterStudio() {
           {/* Left 8 Columns: Flex-Sized Monitor + Fixed-Height Precision Timeline Deck */}
           <div className="flex flex-col gap-3 lg:col-span-8 lg:min-h-0">
             {/* Video Monitor Panel (auto-scales to remaining viewport height) */}
-            <section className="flex flex-1 flex-col overflow-hidden rounded-xl border border-[#ededed]/[0.08] bg-studio-well lg:min-h-0">
+            <section className="flex flex-1 flex-col overflow-hidden rounded-xl border border-studio-border bg-studio-well lg:min-h-0">
               <div className="relative flex aspect-video w-full flex-1 items-center justify-center bg-black lg:aspect-auto lg:min-h-0">
                 {/* YouTube IFrame Player */}
                 <div className={`h-full w-full ${mode === 'youtube' ? 'block' : 'hidden'}`}>
@@ -1555,7 +1585,7 @@ export default function VideoCutterStudio() {
               </div>
 
               {/* Integrated Source & Live 60fps Timecode Bar (never overlaps YouTube title) */}
-              <div className="flex h-9 shrink-0 items-center justify-between gap-3 border-t border-[#ededed]/[0.08] bg-studio-panel px-4 text-xs">
+              <div className="flex h-9 shrink-0 items-center justify-between gap-3 border-t border-studio-border bg-studio-panel px-4 text-xs">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="shrink-0 font-mono text-studio-muted">
                     {mode === 'youtube' ? 'YouTube' : 'Local'}
@@ -1573,7 +1603,7 @@ export default function VideoCutterStudio() {
                       Looping A → B
                     </span>
                   )}
-                  <div className="rounded border border-[#ededed]/[0.08] bg-studio-well px-2.5 py-0.5 font-mono text-xs tabular-nums text-studio-text">
+                  <div className="rounded border border-studio-border bg-studio-well px-2.5 py-0.5 font-mono text-xs tabular-nums text-studio-text">
                     <span ref={liveClockRef}>{formatTimeMs(startTime)}</span>
                     <span className="mx-1.5 text-studio-muted">/</span>
                     <span className="text-studio-secondary">{formatTimeMs(duration)}</span>
@@ -1586,7 +1616,7 @@ export default function VideoCutterStudio() {
             </section>
 
             {/* Calibrated Precision Timeline Deck (always visible at bottom of left column) */}
-            <section className="shrink-0 space-y-2.5 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-3.5">
+            <section className="shrink-0 space-y-2.5 rounded-xl border border-studio-border bg-studio-panel p-3.5">
               {/* Timeline Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -1596,7 +1626,7 @@ export default function VideoCutterStudio() {
                     title="Toggle loop preview (Space)"
                     className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-[transform,background-color,border-color] duration-150 ease-studio active:scale-[0.97] ${isPreviewLooping
                         ? 'border-studio-accent/60 bg-studio-accent text-white'
-                        : 'border-[#ededed]/[0.08] bg-studio-raised text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-[#2b2b2e]'
+                        : 'border-studio-border bg-studio-raised text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-studio-raisedHover'
                       }`}
                   >
                     {isPreviewLooping ? (
@@ -1608,7 +1638,7 @@ export default function VideoCutterStudio() {
                     <kbd
                       className={`hidden rounded px-1 py-0.5 font-mono text-[10px] sm:inline ${isPreviewLooping
                           ? 'bg-black/20 text-white/90'
-                          : 'border border-[#ededed]/[0.1] bg-studio-well text-studio-muted'
+                          : 'border border-studio-border bg-studio-well text-studio-muted'
                         }`}
                     >
                       Space
@@ -1641,7 +1671,7 @@ export default function VideoCutterStudio() {
                     type="button"
                     onClick={() => handleZoomChange(zoomPercent >= 100 ? 0 : 100)}
                     title="Toggle 0% full video / 100% fit A–B selection"
-                    className="w-11 rounded border border-[#ededed]/[0.08] bg-studio-well px-1.5 py-0.5 text-center font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text"
+                    className="w-11 rounded border border-studio-border bg-studio-well px-1.5 py-0.5 text-center font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text"
                   >
                     {zoomPercent}%
                   </button>
@@ -1655,17 +1685,17 @@ export default function VideoCutterStudio() {
                   onClick={handleTrackClick}
                   onPointerMove={handleTrackPointerMove}
                   onPointerLeave={handleTrackPointerLeave}
-                  className="relative h-12 w-full cursor-pointer select-none overflow-visible rounded-lg border border-[#ededed]/[0.08] bg-studio-well"
+                  className="relative h-12 w-full cursor-pointer select-none overflow-visible rounded-lg border border-studio-border bg-studio-well"
                 >
                   {/* 60fps Hover Scrub Ghost Cursor + Timecode Tooltip */}
                   <div
                     ref={hoverCursorRef}
                     style={{ opacity: 0, left: '0%' }}
-                    className="pointer-events-none absolute bottom-0 top-0 z-10 w-px bg-[#ededed]/35 transition-opacity duration-150 ease-studio"
+                    className="pointer-events-none absolute bottom-0 top-0 z-10 w-px bg-studio-secondary/50 transition-opacity duration-150 ease-studio"
                   >
                     <span
                       ref={hoverLabelRef}
-                      className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-[#ededed]/[0.12] bg-studio-panel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-studio-secondary"
+                      className="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-studio-borderStrong bg-studio-panel px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-studio-secondary"
                     >
                       00:00.000
                     </span>
@@ -1675,11 +1705,13 @@ export default function VideoCutterStudio() {
                     {Array.from({ length: tickCount + 1 }).map((_, idx) => (
                       <div
                         key={idx}
-                        className={
-                          idx % 5 === 0
-                            ? 'h-4 w-px bg-[#ededed]/25'
-                            : 'h-2 w-px bg-[#ededed]/10'
-                        }
+                        style={{
+                          backgroundColor:
+                            idx % 5 === 0
+                              ? 'var(--studio-tick-major)'
+                              : 'var(--studio-tick-minor)',
+                        }}
+                        className={idx % 5 === 0 ? 'h-4 w-px' : 'h-2 w-px'}
                       />
                     ))}
                   </div>
@@ -1764,13 +1796,13 @@ export default function VideoCutterStudio() {
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-4">
                   <span className="inline-flex items-center gap-2 font-mono tabular-nums text-studio-text">
-                    <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 text-[11px] text-studio-secondary">
+                    <kbd className="rounded border border-studio-borderStrong bg-studio-raised px-1.5 py-0.5 text-[11px] text-studio-secondary">
                       A
                     </kbd>
                     {formatTimeMs(startTime)}
                   </span>
                   <span className="inline-flex items-center gap-2 font-mono tabular-nums text-studio-text">
-                    <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 text-[11px] text-studio-secondary">
+                    <kbd className="rounded border border-studio-borderStrong bg-studio-raised px-1.5 py-0.5 text-[11px] text-studio-secondary">
                       B
                     </kbd>
                     {formatTimeMs(endTime)}
@@ -1789,7 +1821,7 @@ export default function VideoCutterStudio() {
             <div
               role="tablist"
               aria-label="Workspace mode"
-              className="relative grid shrink-0 grid-cols-2 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-1"
+              className="relative grid shrink-0 grid-cols-2 rounded-xl border border-studio-border bg-studio-panel p-1"
             >
               <div
                 aria-hidden="true"
@@ -1832,7 +1864,7 @@ export default function VideoCutterStudio() {
             {studioTab === 'chop' ? (
               <>
                 {/* Precision Timecode Panel */}
-                <section className="space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+                <section className="space-y-3 rounded-xl border border-studio-border bg-studio-panel p-4">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xs font-medium text-studio-text">Trim boundaries</h2>
                     <span className="font-mono text-[11px] tabular-nums text-studio-muted">
@@ -1847,7 +1879,7 @@ export default function VideoCutterStudio() {
                         htmlFor="startTimeInput"
                         className="flex items-center gap-2 text-xs text-studio-secondary"
                       >
-                        <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
+                        <kbd className="rounded border border-studio-borderStrong bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
                           A
                         </kbd>
                         <span>Start point</span>
@@ -1859,7 +1891,7 @@ export default function VideoCutterStudio() {
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text active:scale-[0.97]"
                       >
                         <span>Set current</span>
-                        <kbd className="rounded border border-[#ededed]/[0.1] bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
+                        <kbd className="rounded border border-studio-border bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
                           I
                         </kbd>
                       </button>
@@ -1878,7 +1910,7 @@ export default function VideoCutterStudio() {
                       className={`h-9 w-full rounded-lg border bg-studio-raised px-3 font-mono text-sm tabular-nums text-studio-text transition-colors duration-150 ease-studio focus:outline-none ${
                         startInputError
                           ? 'border-studio-negative'
-                          : 'border-[#ededed]/[0.08] focus:border-[#ededed]/25'
+                          : 'border-studio-border focus:border-studio-borderStrong'
                       }`}
                     />
 
@@ -1888,7 +1920,7 @@ export default function VideoCutterStudio() {
                           key={delta}
                           type="button"
                           onClick={() => nudgeTime('start', delta)}
-                          className="h-6 rounded-md border border-[#ededed]/[0.08] bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
+                          className="h-6 rounded-md border border-studio-border bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
                         >
                           {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
                         </button>
@@ -1896,7 +1928,7 @@ export default function VideoCutterStudio() {
                     </div>
                   </div>
 
-                  <div className="border-t border-[#ededed]/[0.08]" />
+                  <div className="border-t border-studio-border" />
 
                   {/* Point B Control */}
                   <div className="space-y-1.5">
@@ -1905,7 +1937,7 @@ export default function VideoCutterStudio() {
                         htmlFor="endTimeInput"
                         className="flex items-center gap-2 text-xs text-studio-secondary"
                       >
-                        <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
+                        <kbd className="rounded border border-studio-borderStrong bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
                           B
                         </kbd>
                         <span>End point</span>
@@ -1917,7 +1949,7 @@ export default function VideoCutterStudio() {
                         className="inline-flex items-center gap-1.5 text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text active:scale-[0.97]"
                       >
                         <span>Set current</span>
-                        <kbd className="rounded border border-[#ededed]/[0.1] bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
+                        <kbd className="rounded border border-studio-border bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
                           O
                         </kbd>
                       </button>
@@ -1936,7 +1968,7 @@ export default function VideoCutterStudio() {
                       className={`h-9 w-full rounded-lg border bg-studio-raised px-3 font-mono text-sm tabular-nums text-studio-text transition-colors duration-150 ease-studio focus:outline-none ${
                         endInputError
                           ? 'border-studio-negative'
-                          : 'border-[#ededed]/[0.08] focus:border-[#ededed]/25'
+                          : 'border-studio-border focus:border-studio-borderStrong'
                       }`}
                     />
 
@@ -1946,7 +1978,7 @@ export default function VideoCutterStudio() {
                           key={delta}
                           type="button"
                           onClick={() => nudgeTime('end', delta)}
-                          className="h-6 rounded-md border border-[#ededed]/[0.08] bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
+                          className="h-6 rounded-md border border-studio-border bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
                         >
                           {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
                         </button>
@@ -1956,7 +1988,7 @@ export default function VideoCutterStudio() {
                 </section>
 
                 {/* Chop Export Settings Panel */}
-                <section className="space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+                <section className="space-y-3 rounded-xl border border-studio-border bg-studio-panel p-4">
                   <h2 className="text-xs font-medium text-studio-text">Clip export</h2>
 
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1969,7 +2001,7 @@ export default function VideoCutterStudio() {
                           id="outputFormatSelect"
                           value={outputFormat}
                           onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
-                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-studio-border bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-studio-borderStrong focus:outline-none"
                         >
                           {FORMAT_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value} className="bg-studio-panel text-studio-text">
@@ -1994,7 +2026,7 @@ export default function VideoCutterStudio() {
                             id="chopBitrateSelect"
                             value={audioBitrate}
                             onChange={(e) => setAudioBitrate(e.target.value as AudioBitrate)}
-                            className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                            className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-studio-border bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-studio-borderStrong focus:outline-none"
                           >
                             {AUDIO_BITRATES.map((b) => (
                               <option key={b.value} value={b.value} className="bg-studio-panel text-studio-text">
@@ -2019,7 +2051,7 @@ export default function VideoCutterStudio() {
                             value={resolution}
                             disabled={isAudioFormat}
                             onChange={(e) => setResolution(e.target.value as VideoResolution)}
-                            className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                            className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-studio-border bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-studio-borderStrong focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
                           >
                             {STANDARD_RESOLUTIONS.map((resKey) => {
                               const detected = mode === 'local' || availableResolutions.includes(resKey);
@@ -2046,7 +2078,7 @@ export default function VideoCutterStudio() {
                       type="button"
                       disabled={isProcessing}
                       onClick={() => handleExport('chop')}
-                      className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-studio-text px-4 text-sm font-medium text-studio-bg transition-[transform,background-color] duration-150 ease-studio hover:bg-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-studio-ctaBg px-4 text-sm font-medium text-studio-ctaText transition-[transform,background-color] duration-150 ease-studio hover:bg-studio-ctaHover active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {isProcessing ? (
                         <>
@@ -2072,7 +2104,7 @@ export default function VideoCutterStudio() {
             ) : (
               <>
                 {/* Full Video Download Card (max 1080p, lossless -c copy MP4 muxing) */}
-                <section className="studio-panel-enter space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+                <section className="studio-panel-enter space-y-3 rounded-xl border border-studio-border bg-studio-panel p-4">
                   <div className="flex items-center justify-between">
                     <h2 className="flex items-center gap-2 text-xs font-medium text-studio-text">
                       <Film className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
@@ -2093,7 +2125,7 @@ export default function VideoCutterStudio() {
                           id="fullVideoResSelect"
                           value={resolution}
                           onChange={(e) => setResolution(e.target.value as VideoResolution)}
-                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-studio-border bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-studio-borderStrong focus:outline-none"
                         >
                           {STANDARD_RESOLUTIONS.map((resKey) => {
                             const detected = mode === 'local' || availableResolutions.includes(resKey);
@@ -2121,7 +2153,7 @@ export default function VideoCutterStudio() {
                           id="fullVideoFmtSelect"
                           value={fullVideoFormat}
                           onChange={(e) => setFullVideoFormat(e.target.value as 'MP4' | 'WEBM')}
-                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-studio-border bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-studio-borderStrong focus:outline-none"
                         >
                           <option value="MP4" className="bg-studio-panel text-studio-text">
                             MP4 · Fast lossless
@@ -2142,7 +2174,7 @@ export default function VideoCutterStudio() {
                     type="button"
                     disabled={isProcessing}
                     onClick={() => handleExport('full-video')}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-studio-text px-4 text-sm font-medium text-studio-bg transition-[transform,background-color] duration-150 ease-studio hover:bg-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-studio-ctaBg px-4 text-sm font-medium text-studio-ctaText transition-[transform,background-color] duration-150 ease-studio hover:bg-studio-ctaHover active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {isProcessing ? (
                       <>
@@ -2159,7 +2191,7 @@ export default function VideoCutterStudio() {
                 </section>
 
                 {/* Full Audio Download Card (MP3 128/256/320 kbps or WAV) */}
-                <section className="studio-panel-enter space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+                <section className="studio-panel-enter space-y-3 rounded-xl border border-studio-border bg-studio-panel p-4">
                   <div className="flex items-center justify-between">
                     <h2 className="flex items-center gap-2 text-xs font-medium text-studio-text">
                       <Music className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
@@ -2180,7 +2212,7 @@ export default function VideoCutterStudio() {
                           id="fullAudioFmtSelect"
                           value={fullAudioFormat}
                           onChange={(e) => setFullAudioFormat(e.target.value as 'MP3' | 'WAV')}
-                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-studio-border bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-studio-borderStrong focus:outline-none"
                         >
                           <option value="MP3" className="bg-studio-panel text-studio-text">
                             MP3 · Audio
@@ -2206,7 +2238,7 @@ export default function VideoCutterStudio() {
                           value={audioBitrate}
                           disabled={fullAudioFormat === 'WAV'}
                           onChange={(e) => setAudioBitrate(e.target.value as AudioBitrate)}
-                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-studio-border bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-studio-borderStrong focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           {AUDIO_BITRATES.map((b) => (
                             <option key={b.value} value={b.value} className="bg-studio-panel text-studio-text">
@@ -2226,7 +2258,7 @@ export default function VideoCutterStudio() {
                     type="button"
                     disabled={isProcessing}
                     onClick={() => handleExport('full-audio')}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#ededed]/[0.12] bg-studio-raised px-4 text-sm font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-[transform,background-color] duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-studio-borderStrong bg-studio-raised px-4 text-sm font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-[transform,background-color] duration-150 ease-studio hover:bg-studio-raisedHover active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     <Download className="h-4 w-4 text-studio-secondary" strokeWidth={1.5} />
                     <span>
@@ -2241,7 +2273,7 @@ export default function VideoCutterStudio() {
 
             {/* Progress & Export Result Panel */}
             {(isProcessing || exportResult) && (
-              <section className="studio-panel-enter space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+              <section className="studio-panel-enter space-y-3 rounded-xl border border-studio-border bg-studio-panel p-4">
                 {isProcessing && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
@@ -2290,7 +2322,7 @@ export default function VideoCutterStudio() {
                         <button
                           type="button"
                           onClick={() => triggerDownload(exportResult.blobUrl!, exportResult.filename)}
-                          className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-studio-text px-3 text-xs font-medium text-studio-bg transition-colors duration-150 ease-studio hover:bg-white active:scale-[0.98]"
+                          className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-studio-ctaBg px-3 text-xs font-medium text-studio-ctaText transition-colors duration-150 ease-studio hover:bg-studio-ctaHover active:scale-[0.98]"
                         >
                           <Download className="h-4 w-4" strokeWidth={1.5} />
                           <span>Download clip</span>
@@ -2305,7 +2337,7 @@ export default function VideoCutterStudio() {
                             'Copied FFmpeg command'
                           )
                         }
-                        className="flex h-9 items-center justify-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-[#2b2b2e]"
+                        className="flex h-9 items-center justify-center gap-2 rounded-lg border border-studio-border bg-studio-raised px-3 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-studio-raisedHover"
                       >
                         {copiedId === 'ffmpeg-cmd' ? (
                           <Check className="h-4 w-4 text-studio-positive" strokeWidth={1.5} />
@@ -2317,7 +2349,7 @@ export default function VideoCutterStudio() {
                     </div>
 
                     {exportResult.ytDlpCommand && (
-                      <div className="space-y-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-well p-3">
+                      <div className="space-y-2 rounded-lg border border-studio-border bg-studio-well p-3">
                         <div className="flex items-center justify-between text-xs text-studio-secondary">
                           <span className="flex items-center gap-2">
                             <Terminal className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
@@ -2363,7 +2395,7 @@ export default function VideoCutterStudio() {
               ? 'border-studio-positive/40'
               : t.type === 'error'
                 ? 'border-studio-negative/40'
-                : 'border-[#ededed]/[0.12]';
+                : 'border-studio-borderStrong';
           return (
             <button
               key={t.id}
