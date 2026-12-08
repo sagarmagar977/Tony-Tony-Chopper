@@ -50,8 +50,8 @@ function selectOptimalFormat(
     const pool = audioOnly.length > 0 ? audioOnly : formats.filter((f) => f.hasAudio);
     if (pool.length === 0) return null;
     return pool.sort((a, b) => {
-      const aMp4 = a.container === 'mp4' || a.container === 'm4a' ? 1 : 0;
-      const bMp4 = b.container === 'mp4' || b.container === 'm4a' ? 1 : 0;
+      const aMp4 = a.container === 'mp4' ? 1 : 0;
+      const bMp4 = b.container === 'mp4' ? 1 : 0;
       if (bMp4 !== aMp4) return bMp4 - aMp4;
       return (b.audioBitrate || 0) - (a.audioBitrate || 0);
     })[0];
@@ -375,7 +375,7 @@ export async function GET(request: NextRequest) {
           ? 'YouTube blocked or rate-limited datacenter stream proxy. Upload a local video file or run the exact millisecond yt-dlp command below.'
           : errMsg,
         rateLimited,
-        ytDlpCommand: buildYtDlpCommand(videoId, qualityParam, startParam, endParam),
+        ytDlpCommand: buildYtDlpCutCommand(videoId, qualityParam, 'MP4', startParam, endParam),
       },
       { status: rateLimited ? 429 : 502 }
     );

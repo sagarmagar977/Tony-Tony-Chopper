@@ -199,6 +199,7 @@ export default function VideoCutterStudio() {
   const [streamWarning, setStreamWarning] = useState<string | null>(null);
   const [isLoadingMeta, setIsLoadingMeta] = useState<boolean>(false);
   const [origin, setOrigin] = useState<string>('');
+  const [isMultiThreadWasm, setIsMultiThreadWasm] = useState<boolean>(false);
 
   // Local file state
   const [localFile, setLocalFile] = useState<File | null>(null);
@@ -265,9 +266,12 @@ export default function VideoCutterStudio() {
     }, 3600);
   }, []);
 
-  // Capture browser origin on client mount (prevents SSR hydration mismatch for YouTube origin param)
+  // Capture browser origin & SharedArrayBuffer capability after mount (prevents SSR hydration mismatch)
   useEffect(() => {
     setOrigin(window.location.origin);
+    setIsMultiThreadWasm(
+      typeof SharedArrayBuffer !== 'undefined' && Boolean(window.crossOriginIsolated)
+    );
   }, []);
 
   // Cleanup blob URLs on unmount
@@ -1267,11 +1271,7 @@ export default function VideoCutterStudio() {
               <span className="hidden text-blue-300/60 sm:inline">• {videoAuthor}</span>
             </div>
             <span className="font-mono text-[11px] text-blue-300/70">
-              {typeof SharedArrayBuffer !== 'undefined' &&
-              typeof window !== 'undefined' &&
-              window.crossOriginIsolated
-                ? 'WASM Multi-Thread Ready'
-                : 'WASM Client Engine Ready'}
+              {isMultiThreadWasm ? 'WASM Multi-Thread Ready' : 'WASM Client Engine Ready'}
             </span>
           </div>
 
