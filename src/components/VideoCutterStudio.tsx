@@ -269,7 +269,10 @@ export default function VideoCutterStudio() {
     stateRef.current.isPreviewLooping = isPreviewLooping;
   }, [mode, duration, startTime, endTime, viewWindow, isPreviewLooping]);
 
-  // Compute visible [viewStart, viewEnd] window from 0% (full video) to 100% (A-B fills ~88% of track)
+  // Self-inverse zoom mapping:
+  // Forward:  viewSpan = targetSpan / (pct / 100), where targetSpan = clipSpan / 0.88
+  // Inverse:  pct = (targetSpan / viewSpan) * 100
+  // -> At 100%, A-B fills 88% of track. Halving A-B inside the same view gives exactly 50%.
   const computeViewWindow = useCallback(
     (pct: number, dur: number, a: number, b: number) => {
       const safeDur = Math.max(0.1, dur);
@@ -279,10 +282,8 @@ export default function VideoCutterStudio() {
       }
 
       const clipSpan = Math.max(0.05, b - a);
-      // At 100%, A-B spans ~88% of the timeline width (6% margin each side for easy handle grabs)
       const targetSpan = Math.min(safeDur, Math.max(0.25, clipSpan / 0.88));
-      const t = clampedPct / 100;
-      const visibleSpan = safeDur * Math.pow(targetSpan / safeDur, t);
+      const visibleSpan = Math.min(safeDur, Math.max(targetSpan, targetSpan / (clampedPct / 100)));
 
       const mid = (a + b) / 2;
       let vStart = mid - visibleSpan / 2;
@@ -303,6 +304,40 @@ export default function VideoCutterStudio() {
       };
     },
     []
+  );
+
+  // Sync zoomPercent & viewWindow whenever A or B changes (drag, input, nudge, or Set current):
+  // - If selection shrinks inside current view: keep view steady and recalculate zoomPercent (e.g., 100% -> 50%)
+  // - If selection grows beyond current view (or exceeds 100% fit): expand view to fit at 100%
+  const syncZoomForSelection = useCallback(
+    (nextA: number, nextB: number) => {
+      const { duration: dur, viewStart: vStart, viewEnd: vEnd } = stateRef.current;
+      const safeDur = Math.max(0.1, dur);
+      const currentViewSpan = Math.max(0.05, vEnd - vStart);
+
+      // Already zoomed out to full video
+      if (currentViewSpan >= safeDur - 0.05) {
+        setZoomPercent(0);
+        return;
+      }
+
+      const nextClipSpan = Math.max(0.05, nextB - nextA);
+      const nextTargetSpan = Math.min(safeDur, Math.max(0.25, nextClipSpan / 0.88));
+      const outOfView = nextA < vStart || nextB > vEnd;
+
+      if (outOfView || nextTargetSpan >= currentViewSpan) {
+        const fitted = computeViewWindow(100, safeDur, nextA, nextB);
+        const fittedSpan = fitted.end - fitted.start;
+        setViewWindow(fitted);
+        setZoomPercent(fittedSpan >= safeDur - 0.05 ? 0 : 100);
+        return;
+      }
+
+      // Selection shrank inside the steady view -> recalculate exact percentage
+      const nextPct = Math.max(1, Math.min(100, Math.round((nextTargetSpan / currentViewSpan) * 100)));
+      setZoomPercent(nextPct);
+    },
+    [computeViewWindow]
   );
 
   const showToast = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info') => {
@@ -665,6 +700,7 @@ export default function VideoCutterStudio() {
         setStartTime(next);
         setStartInputText(formatTimeMs(next));
         setStartInputError(false);
+        syncZoomForSelection(next, stateRef.current.endTime);
         seekPlayer(next);
       } else {
         const next = Math.min(
@@ -674,6 +710,7 @@ export default function VideoCutterStudio() {
         setEndTime(next);
         setEndInputText(formatTimeMs(next));
         setEndInputError(false);
+        syncZoomForSelection(stateRef.current.startTime, next);
         seekPlayer(next);
       }
     };
@@ -688,7 +725,7 @@ export default function VideoCutterStudio() {
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [draggingHandle, getTimeFromClientX, seekPlayer]);
+  }, [draggingHandle, getTimeFromClientX, seekPlayer, syncZoomForSelection]);
 
   const handleTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (draggingHandle) return;
@@ -709,6 +746,7 @@ export default function VideoCutterStudio() {
       setStartTime(next);
       setStartInputText(formatTimeMs(next));
       setStartInputError(false);
+      syncZoomForSelection(next, endTime);
       seekPlayer(next);
     } else {
       const next = Number(
@@ -717,6 +755,7 @@ export default function VideoCutterStudio() {
       setEndTime(next);
       setEndInputText(formatTimeMs(next));
       setEndInputError(false);
+      syncZoomForSelection(startTime, next);
       seekPlayer(next);
     }
   };
@@ -728,12 +767,14 @@ export default function VideoCutterStudio() {
       setStartTime(next);
       setStartInputText(formatTimeMs(next));
       setStartInputError(false);
+      syncZoomForSelection(next, endTime);
       showToast(`Point A set to ${formatTimeMs(next)}`, 'info');
     } else {
       const next = Math.min(duration, Math.max(now, startTime + 0.01));
       setEndTime(next);
       setEndInputText(formatTimeMs(next));
       setEndInputError(false);
+      syncZoomForSelection(startTime, next);
       showToast(`Point B set to ${formatTimeMs(next)}`, 'info');
     }
   };
@@ -744,6 +785,7 @@ export default function VideoCutterStudio() {
     if (!Number.isNaN(parsed) && parsed >= 0 && parsed < endTime) {
       setStartInputError(false);
       setStartTime(parsed);
+      syncZoomForSelection(parsed, endTime);
       seekPlayer(parsed);
     } else {
       setStartInputError(true);
@@ -756,6 +798,7 @@ export default function VideoCutterStudio() {
     if (!Number.isNaN(parsed) && parsed > startTime && parsed <= duration) {
       setEndInputError(false);
       setEndTime(parsed);
+      syncZoomForSelection(startTime, parsed);
       seekPlayer(parsed);
     } else {
       setEndInputError(true);
@@ -768,6 +811,7 @@ export default function VideoCutterStudio() {
       setStartTime(parsed);
       setStartInputText(formatTimeMs(parsed));
       setStartInputError(false);
+      syncZoomForSelection(parsed, endTime);
       seekPlayer(parsed);
     } else {
       setStartInputText(formatTimeMs(startTime));
@@ -782,6 +826,7 @@ export default function VideoCutterStudio() {
       setEndTime(parsed);
       setEndInputText(formatTimeMs(parsed));
       setEndInputError(false);
+      syncZoomForSelection(startTime, parsed);
       seekPlayer(parsed);
     } else {
       setEndInputText(formatTimeMs(endTime));
