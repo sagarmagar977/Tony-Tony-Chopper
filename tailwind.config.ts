@@ -9,22 +9,27 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['var(--font-inter)', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-ibm-plex-sans)', 'IBM Plex Sans', 'system-ui', 'sans-serif'],
         mono: ['var(--font-jetbrains-mono)', 'JetBrains Mono', 'monospace'],
       },
       colors: {
-        brand: {
-          navyDark: '#131e4a',
-          navyMid: '#233882',
-          bg: '#162456',
-          surface: '#1d2f6f',
-          card: '#243880',
-          input: '#2b4191',
-          pink: '#e9296a',
-          pinkHover: '#d11d5a',
-          purple: '#9b51e0',
-          blueBtn: '#2563eb',
+        studio: {
+          well: '#0f0f10',
+          bg: '#141415',
+          panel: '#19191b',
+          raised: '#232325',
+          text: '#ededed',
+          secondary: '#a1a1a6',
+          muted: '#85858b',
+          accent: '#e5533d',
+          accentSoft: 'rgba(229, 83, 61, 0.16)',
+          positive: '#4cc38a',
+          negative: '#e5484d',
+          warning: '#d99b38',
         },
+      },
+      transitionTimingFunction: {
+        studio: 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     },
   },
@@ -32,4 +37,3 @@ const config: Config = {
 };
 
 export default config;
-

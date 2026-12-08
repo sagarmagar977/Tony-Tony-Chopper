@@ -8,17 +8,14 @@ import {
   ChevronDown,
   Copy,
   Download,
-  Film,
   Image as ImageIcon,
+  Link2,
   Loader2,
-  Music,
   Play,
   Scissors,
-  Sparkles,
   Square,
   Terminal,
   Upload,
-  Youtube,
   ZoomIn,
 } from 'lucide-react';
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
@@ -35,7 +32,6 @@ import {
   VideoResolution,
 } from '@/lib/videoUtils';
 
-// Minimal ambient typings for the official YouTube IFrame Player API
 interface YTPlayerInstance {
   loadVideoById: (videoId: string) => void;
   cueVideoById: (videoId: string) => void;
@@ -109,20 +105,26 @@ const DEFAULT_VIDEO_ID = 'aqz-KE-bpKQ';
 const DEFAULT_VIDEO_URL = `https://www.youtube.com/watch?v=${DEFAULT_VIDEO_ID}`;
 
 const RESOLUTION_LABELS: Record<VideoResolution, string> = {
-  '2160p': '2160p (4K Ultra HD)',
-  '1440p': '1440p (2K QHD)',
-  '1080p': '1080p (Full HD)',
-  '720p': '720p (HD)',
-  '480p': '480p (SD)',
-  '360p': '360p (Data Saver)',
+  '2160p': '2160p · 4K',
+  '1440p': '1440p · 2K',
+  '1080p': '1080p · Full HD',
+  '720p': '720p · HD',
+  '480p': '480p · SD',
+  '360p': '360p · Compact',
 };
 
 const FORMAT_OPTIONS: { value: OutputFormat; label: string; mime: string; ext: string }[] = [
-  { value: 'MP4', label: 'MP4 (H.264 / AAC)', mime: 'video/mp4', ext: 'mp4' },
-  { value: 'WEBM', label: 'WebM (VP9 / Opus)', mime: 'video/webm', ext: 'webm' },
-  { value: 'MP3', label: 'MP3 (320kbps Audio)', mime: 'audio/mpeg', ext: 'mp3' },
-  { value: 'WAV', label: 'WAV (Lossless Audio)', mime: 'audio/wav', ext: 'wav' },
-  { value: 'GIF', label: 'GIF (Animated Loop)', mime: 'image/gif', ext: 'gif' },
+  { value: 'MP4', label: 'MP4 · H.264 / AAC', mime: 'video/mp4', ext: 'mp4' },
+  { value: 'WEBM', label: 'WebM · VP9 / Opus', mime: 'video/webm', ext: 'webm' },
+  { value: 'MP3', label: 'MP3 · 320 kbps audio', mime: 'audio/mpeg', ext: 'mp3' },
+  { value: 'WAV', label: 'WAV · Lossless audio', mime: 'audio/wav', ext: 'wav' },
+  { value: 'GIF', label: 'GIF · Animated loop', mime: 'image/gif', ext: 'gif' },
+];
+
+const QUICK_PRESETS: { format: OutputFormat; label: string }[] = [
+  { format: 'MP4', label: 'MP4' },
+  { format: 'MP3', label: 'MP3' },
+  { format: 'GIF', label: 'GIF' },
 ];
 
 async function fetchStreamWithProgress(
@@ -169,7 +171,6 @@ async function fetchStreamWithProgress(
       if (contentLength > 0) {
         onProgress(Math.min(1, received / contentLength));
       } else {
-        // Indeterminate smooth ramp up to 0.9
         onProgress(Math.min(0.9, received / (received + 2_000_000)));
       }
     }
@@ -257,16 +258,15 @@ export default function VideoCutterStudio() {
     stateRef.current.isPreviewLooping = isPreviewLooping;
   }, [mode, duration, startTime, endTime, isPreviewLooping]);
 
-  // Toast helper
   const showToast = useCallback((message: string, type: 'info' | 'success' | 'error' = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
+    }, 3400);
   }, []);
 
-  // Capture browser origin & SharedArrayBuffer capability after mount (prevents SSR hydration mismatch)
+  // Capture browser origin & SharedArrayBuffer capability after mount
   useEffect(() => {
     setOrigin(window.location.origin);
     setIsMultiThreadWasm(
@@ -274,7 +274,6 @@ export default function VideoCutterStudio() {
     );
   }, []);
 
-  // Cleanup blob URLs on unmount
   useEffect(() => {
     return () => {
       if (localBlobUrl) URL.revokeObjectURL(localBlobUrl);
@@ -287,7 +286,6 @@ export default function VideoCutterStudio() {
     };
   }, [exportResult]);
 
-  // Helper: read current playback time from active player
   const getActivePlayerTime = useCallback((): number => {
     const cur = stateRef.current;
     if (cur.mode === 'youtube' && ytReadyRef.current && ytPlayerRef.current) {
@@ -303,7 +301,6 @@ export default function VideoCutterStudio() {
     return cur.currentTime;
   }, []);
 
-  // Helper: seek active player
   const seekPlayer = useCallback((seconds: number) => {
     const clamped = Math.max(0, Math.min(seconds, stateRef.current.duration));
     stateRef.current.currentTime = clamped;
@@ -322,12 +319,14 @@ export default function VideoCutterStudio() {
       liveClockRef.current.textContent = formatTimeMs(clamped);
     }
     if (playheadNeedleRef.current) {
-      const pct = Math.max(0, Math.min(100, (clamped / Math.max(0.1, stateRef.current.duration)) * 100));
+      const pct = Math.max(
+        0,
+        Math.min(100, (clamped / Math.max(0.1, stateRef.current.duration)) * 100)
+      );
       playheadNeedleRef.current.style.left = `${pct}%`;
     }
   }, []);
 
-  // Stop A -> B loop
   const stopPreviewLoop = useCallback(() => {
     setIsPreviewLooping(false);
     stateRef.current.isPreviewLooping = false;
@@ -342,12 +341,11 @@ export default function VideoCutterStudio() {
     }
   }, []);
 
-  // Fetch metadata from Next.js API route
   const fetchYouTubeMetadata = useCallback(
     async (inputUrlOrId: string, silent = false) => {
       const extracted = extractYouTubeId(inputUrlOrId);
       if (!extracted) {
-        if (!silent) showToast('Enter a valid YouTube URL or 11-character Video ID.', 'error');
+        if (!silent) showToast('Enter a valid YouTube URL or 11-character video ID', 'error');
         return null;
       }
 
@@ -366,7 +364,7 @@ export default function VideoCutterStudio() {
         if (!res.ok) {
           setStreamWarning(
             data.error ||
-              'YouTube stream proxy unavailable. YouTube IFrame preview still works; use yt-dlp or upload a local file.'
+              'YouTube stream proxy unavailable. Preview remains active; use yt-dlp or upload a local file.'
           );
           return null;
         }
@@ -391,14 +389,14 @@ export default function VideoCutterStudio() {
         if (data.warning || !data.streamAvailable) {
           setStreamWarning(
             data.warning ||
-              'Direct stream extraction is rate-limited on this IP. IFrame preview is active; one-click yt-dlp & local file upload are ready.'
+              'Direct stream extraction is rate-limited on this IP. Preview is active; copy yt-dlp or upload a local file.'
           );
         }
 
         return data;
       } catch {
         setStreamWarning(
-          'Could not reach /api/youtube/info. IFrame preview remains active; local upload works fully offline.'
+          'Could not reach /api/youtube/info. Preview remains active and local file trimming works offline.'
         );
         return null;
       } finally {
@@ -446,7 +444,7 @@ export default function VideoCutterStudio() {
           },
           onError: (event) => {
             showToast(
-              `YouTube Player reported Error ${event.data}. This video may disallow embedding; try another link or upload a local file.`,
+              `YouTube embed returned error ${event.data}. Try another video or upload a local file`,
               'error'
             );
           },
@@ -466,7 +464,6 @@ export default function VideoCutterStudio() {
       }
     }
 
-    // Load initial metadata for default video
     void fetchYouTubeMetadata(DEFAULT_VIDEO_ID, true);
 
     return () => {
@@ -502,12 +499,11 @@ export default function VideoCutterStudio() {
     return () => window.cancelAnimationFrame(rafId);
   }, [getActivePlayerTime, seekPlayer]);
 
-  // Load YouTube URL submit handler
   const handleLoadYouTube = async (e: React.FormEvent) => {
     e.preventDefault();
     const id = extractYouTubeId(urlInput);
     if (!id) {
-      showToast('Invalid YouTube URL. Supports watch?v=, youtu.be/, shorts/, or 11-char ID.', 'error');
+      showToast('Enter a valid YouTube URL or 11-character video ID', 'error');
       return;
     }
 
@@ -526,13 +522,12 @@ export default function VideoCutterStudio() {
 
     const meta = await fetchYouTubeMetadata(urlInput);
     if (meta) {
-      showToast(`Loaded "${meta.title}"`, 'success');
+      showToast(`Loaded ${meta.title}`, 'success');
     } else {
-      showToast(`Loaded YouTube ID ${id} in IFrame Player`, 'info');
+      showToast(`Loaded YouTube ID ${id}`, 'info');
     }
   };
 
-  // Upload Local Video handler
   const handleLocalFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -552,7 +547,7 @@ export default function VideoCutterStudio() {
     setLocalBlobUrl(nextUrl);
     setMode('local');
     setVideoTitle(file.name.replace(/\.[^/.]+$/, ''));
-    setVideoAuthor(`Local File • ${(file.size / (1024 * 1024)).toFixed(1)} MB`);
+    setVideoAuthor(`${(file.size / (1024 * 1024)).toFixed(1)} MB local`);
     setStreamWarning(null);
     setExportResult(null);
   };
@@ -571,7 +566,6 @@ export default function VideoCutterStudio() {
     showToast(`Loaded local video (${formatTimeMs(d)})`, 'success');
   };
 
-  // Toggle Preview Selected (A -> B Loop)
   const togglePreviewLoop = () => {
     if (isPreviewLooping) {
       stopPreviewLoop();
@@ -579,7 +573,7 @@ export default function VideoCutterStudio() {
     }
 
     if (mode === 'local' && (!localVideoRef.current || !localBlobUrl)) {
-      showToast('Upload a local video or load a YouTube link first.', 'error');
+      showToast('Upload a local video or load a YouTube link first', 'error');
       return;
     }
 
@@ -597,7 +591,6 @@ export default function VideoCutterStudio() {
     }
   };
 
-  // Timeline coordinate -> time helper
   const getTimeFromClientX = useCallback((clientX: number): number => {
     const track = timelineTrackRef.current;
     if (!track) return 0;
@@ -606,7 +599,6 @@ export default function VideoCutterStudio() {
     return Number((ratio * stateRef.current.duration).toFixed(3));
   }, []);
 
-  // Pointer drag listeners for Point A and Point B handles
   useEffect(() => {
     if (!draggingHandle) return;
 
@@ -619,7 +611,10 @@ export default function VideoCutterStudio() {
         setStartInputError(false);
         seekPlayer(next);
       } else {
-        const next = Math.min(stateRef.current.duration, Math.max(t, stateRef.current.startTime + 0.01));
+        const next = Math.min(
+          stateRef.current.duration,
+          Math.max(t, stateRef.current.startTime + 0.01)
+        );
         setEndTime(next);
         setEndInputText(formatTimeMs(next));
         setEndInputError(false);
@@ -627,9 +622,7 @@ export default function VideoCutterStudio() {
       }
     };
 
-    const handlePointerUp = () => {
-      setDraggingHandle(null);
-    };
+    const handlePointerUp = () => setDraggingHandle(null);
 
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
@@ -641,14 +634,11 @@ export default function VideoCutterStudio() {
     };
   }, [draggingHandle, getTimeFromClientX, seekPlayer]);
 
-  // Click anywhere on timeline track to seek
   const handleTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (draggingHandle) return;
-    const targetTime = getTimeFromClientX(e.clientX);
-    seekPlayer(targetTime);
+    seekPlayer(getTimeFromClientX(e.clientX));
   };
 
-  // Zoom slider with auto-centering around midpoint of A and B
   const handleZoomChange = (nextZoom: number) => {
     setZoom(nextZoom);
     window.requestAnimationFrame(() => {
@@ -662,7 +652,6 @@ export default function VideoCutterStudio() {
     });
   };
 
-  // Millisecond fine-nudge helper
   const nudgeTime = (which: 'start' | 'end', deltaSeconds: number) => {
     if (which === 'start') {
       const next = Number(
@@ -683,7 +672,6 @@ export default function VideoCutterStudio() {
     }
   };
 
-  // Set Current Playhead to A or B
   const handleSetCurrent = (which: 'start' | 'end') => {
     const now = Number(getActivePlayerTime().toFixed(3));
     if (which === 'start') {
@@ -701,7 +689,6 @@ export default function VideoCutterStudio() {
     }
   };
 
-  // Manual MM:SS.mmm input validation
   const handleStartInputChange = (val: string) => {
     setStartInputText(val);
     const parsed = parseTimeMs(val);
@@ -736,7 +723,7 @@ export default function VideoCutterStudio() {
     } else {
       setStartInputText(formatTimeMs(startTime));
       setStartInputError(false);
-      showToast('Start Time must be valid MM:SS.mmm and less than End Time.', 'error');
+      showToast('Start time must be MM:SS.mmm and earlier than end time', 'error');
     }
   };
 
@@ -750,11 +737,10 @@ export default function VideoCutterStudio() {
     } else {
       setEndInputText(formatTimeMs(endTime));
       setEndInputError(false);
-      showToast('End Time must be valid MM:SS.mmm within video duration.', 'error');
+      showToast('End time must be MM:SS.mmm within video duration', 'error');
     }
   };
 
-  // Trigger browser download
   const triggerDownload = (url: string, filename: string) => {
     const a = document.createElement('a');
     a.href = url;
@@ -764,18 +750,17 @@ export default function VideoCutterStudio() {
     document.body.removeChild(a);
   };
 
-  // Download Thumbnail (YouTube maxresdefault proxy OR exact current local frame PNG)
   const handleDownloadThumbnail = async () => {
     if (mode === 'youtube') {
       const thumbProxyUrl = `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=thumbnail`;
       triggerDownload(thumbProxyUrl, `yt_${videoId}_maxresdefault.jpg`);
-      showToast('Downloading HD YouTube thumbnail...', 'success');
+      showToast('Downloading YouTube thumbnail', 'success');
       return;
     }
 
     const vid = localVideoRef.current;
     if (!vid || !vid.videoWidth) {
-      showToast('Load a local video first to capture a frame.', 'error');
+      showToast('Load a local video first to capture a frame', 'error');
       return;
     }
 
@@ -792,11 +777,10 @@ export default function VideoCutterStudio() {
       const stamp = formatTimeMs(getActivePlayerTime()).replace(/[:.]/g, '-');
       triggerDownload(url, `${sanitizeFilename(videoTitle)}_frame_${stamp}.png`);
       window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-      showToast('Captured & downloaded exact frame PNG!', 'success');
+      showToast('Saved current frame as PNG', 'success');
     }, 'image/png');
   };
 
-  // Copy text helper
   const copyToClipboard = async (text: string, labelId: string, toastMsg: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -804,17 +788,16 @@ export default function VideoCutterStudio() {
       showToast(toastMsg, 'success');
       window.setTimeout(() => setCopiedId(null), 2000);
     } catch {
-      showToast('Clipboard access denied by browser.', 'error');
+      showToast('Clipboard access denied by browser', 'error');
     }
   };
 
-  // Lazy-load FFmpeg.wasm (multi-threaded when SharedArrayBuffer is available, single-threaded fallback otherwise)
   const ensureFfmpegLoaded = async (): Promise<FFmpeg> => {
     if (ffmpegRef.current && ffmpegLoadedRef.current) {
       return ffmpegRef.current;
     }
 
-    setProgressStage('Initializing FFmpeg.wasm engine...');
+    setProgressStage('Loading FFmpeg WebAssembly');
     setProgressPercent(8);
 
     const [{ FFmpeg: FFmpegClass }, { toBlobURL }] = await Promise.all([
@@ -825,7 +808,6 @@ export default function VideoCutterStudio() {
     const ffmpeg = new FFmpegClass();
     ffmpeg.on('progress', ({ progress }) => {
       const clamped = Math.max(0, Math.min(1, progress));
-      // Reserve 45%..98% of bar for FFmpeg transcoding
       setProgressPercent(Math.round(45 + clamped * 53));
     });
 
@@ -858,13 +840,12 @@ export default function VideoCutterStudio() {
     return ffmpeg;
   };
 
-  // Main Create Clip workflow (real FFmpeg.wasm millisecond cutting & auto-download)
   const handleCreateClip = async () => {
     if (isProcessing) return;
     stopPreviewLoop();
 
     if (endTime <= startTime) {
-      showToast('End Time (B) must be greater than Start Time (A).', 'error');
+      showToast('End point must be later than start point', 'error');
       return;
     }
 
@@ -884,7 +865,7 @@ export default function VideoCutterStudio() {
 
     setIsProcessing(true);
     setProgressPercent(4);
-    setProgressStage('Preparing millisecond trim pipeline...');
+    setProgressStage('Preparing trim pipeline');
 
     const cleanupFiles: string[] = [];
 
@@ -896,75 +877,68 @@ export default function VideoCutterStudio() {
       let audioInputName = '';
 
       if (mode === 'local') {
-        if (!localFile) {
-          throw new Error('No local video file loaded.');
-        }
-        setProgressStage('Loading local video into WebAssembly memory...');
+        if (!localFile) throw new Error('No local video file loaded');
+        setProgressStage('Reading local file into memory');
         setProgressPercent(25);
         const ext = localFile.name.split('.').pop()?.toLowerCase() || 'mp4';
         videoInputName = `input_local.${ext}`;
         await ffmpeg.writeFile(videoInputName, await fetchFile(localFile));
         cleanupFiles.push(videoInputName);
         setProgressPercent(42);
+      } else if (isAudioOnly) {
+        setProgressStage('Streaming YouTube audio track');
+        const audioBytes = await fetchStreamWithProgress(
+          `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=audio&start=${startSecStr}&end=${endSecStr}`,
+          (r) => setProgressPercent(Math.round(12 + r * 30))
+        );
+        videoInputName = 'yt_audio_in.m4a';
+        await ffmpeg.writeFile(videoInputName, audioBytes);
+        cleanupFiles.push(videoInputName);
       } else {
-        // YouTube mode: proxy chunked stream(s) from /api/youtube/stream
-        if (isAudioOnly) {
-          setProgressStage('Streaming YouTube audio track via proxy...');
-          const audioBytes = await fetchStreamWithProgress(
-            `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=audio&start=${startSecStr}&end=${endSecStr}`,
+        const useMuxed = muxedResolutions.includes(resolution);
+        if (useMuxed || outputFormat === 'GIF') {
+          const streamType = outputFormat === 'GIF' ? 'video' : 'muxed';
+          setProgressStage(`Streaming ${resolution} video track`);
+          const vBytes = await fetchStreamWithProgress(
+            `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=${streamType}&quality=${resolution}&start=${startSecStr}&end=${endSecStr}`,
             (r) => setProgressPercent(Math.round(12 + r * 30))
           );
-          videoInputName = 'yt_audio_in.m4a';
-          await ffmpeg.writeFile(videoInputName, audioBytes);
+          videoInputName = 'yt_video_in.mp4';
+          await ffmpeg.writeFile(videoInputName, vBytes);
           cleanupFiles.push(videoInputName);
         } else {
-          const useMuxed = muxedResolutions.includes(resolution);
-          if (useMuxed || outputFormat === 'GIF') {
-            const streamType = outputFormat === 'GIF' ? 'video' : 'muxed';
-            setProgressStage(`Streaming ${resolution} YouTube video via proxy...`);
-            const vBytes = await fetchStreamWithProgress(
-              `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=${streamType}&quality=${resolution}&start=${startSecStr}&end=${endSecStr}`,
-              (r) => setProgressPercent(Math.round(12 + r * 30))
-            );
-            videoInputName = 'yt_video_in.mp4';
-            await ffmpeg.writeFile(videoInputName, vBytes);
-            cleanupFiles.push(videoInputName);
-          } else {
-            // Adaptive DASH (1080p / 1440p / 2160p): fetch video & audio tracks in parallel
-            setProgressStage(`Streaming adaptive ${resolution} video + audio tracks...`);
-            let vProg = 0;
-            let aProg = 0;
-            const updateCombined = () => {
-              setProgressPercent(Math.round(12 + ((vProg + aProg) / 2) * 30));
-            };
+          setProgressStage(`Streaming ${resolution} video and audio tracks`);
+          let vProg = 0;
+          let aProg = 0;
+          const updateCombined = () => {
+            setProgressPercent(Math.round(12 + ((vProg + aProg) / 2) * 30));
+          };
 
-            const [vBytes, aBytes] = await Promise.all([
-              fetchStreamWithProgress(
-                `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=video&quality=${resolution}&start=${startSecStr}&end=${endSecStr}`,
-                (r) => {
-                  vProg = r;
-                  updateCombined();
-                }
-              ),
-              fetchStreamWithProgress(
-                `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=audio&start=${startSecStr}&end=${endSecStr}`,
-                (r) => {
-                  aProg = r;
-                  updateCombined();
-                }
-              ),
-            ]);
+          const [vBytes, aBytes] = await Promise.all([
+            fetchStreamWithProgress(
+              `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=video&quality=${resolution}&start=${startSecStr}&end=${endSecStr}`,
+              (r) => {
+                vProg = r;
+                updateCombined();
+              }
+            ),
+            fetchStreamWithProgress(
+              `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=audio&start=${startSecStr}&end=${endSecStr}`,
+              (r) => {
+                aProg = r;
+                updateCombined();
+              }
+            ),
+          ]);
 
-            videoInputName = 'yt_dash_v.mp4';
-            audioInputName = 'yt_dash_a.m4a';
-            await ffmpeg.writeFile(videoInputName, vBytes);
-            await ffmpeg.writeFile(audioInputName, aBytes);
-            cleanupFiles.push(videoInputName, audioInputName);
-          }
+          videoInputName = 'yt_dash_v.mp4';
+          audioInputName = 'yt_dash_a.m4a';
+          await ffmpeg.writeFile(videoInputName, vBytes);
+          await ffmpeg.writeFile(audioInputName, aBytes);
+          cleanupFiles.push(videoInputName, audioInputName);
         }
       }
 
-      // Build millisecond-accurate FFmpeg arguments (-ss & -to with decimal ms)
       const targetH = HEIGHT_MAP[resolution] || 1080;
       const outName = `output_clip.${formatMeta.ext}`;
       cleanupFiles.push(outName);
@@ -1044,12 +1018,12 @@ export default function VideoCutterStudio() {
         ];
       }
 
-      setProgressStage(`Encoding ${outputFormat} (${startLabel} → ${endLabel}) via FFmpeg.wasm...`);
+      setProgressStage(`Encoding ${outputFormat} (${startLabel} → ${endLabel})`);
       setProgressPercent(46);
 
       const exitCode = await ffmpeg.exec([...inputArgs, ...encodeArgs]);
       if (exitCode !== 0) {
-        throw new Error(`FFmpeg exited with status code ${exitCode}.`);
+        throw new Error(`FFmpeg exited with code ${exitCode}`);
       }
 
       const rawData = await ffmpeg.readFile(outName);
@@ -1067,9 +1041,9 @@ export default function VideoCutterStudio() {
           filename: outputFilename,
           blobUrl: nextBlobUrl,
           metaTag: isAudioOnly
-            ? `${outputFormat} • ${clipDurationLabel} • ${(blob.size / (1024 * 1024)).toFixed(2)} MB`
-            : `${resolution} • ${outputFormat} • ${clipDurationLabel} • ${(blob.size / (1024 * 1024)).toFixed(2)} MB`,
-          subNote: `Frame-accurate millisecond cut (${startLabel} → ${endLabel}) rendered in-browser via FFmpeg.wasm.`,
+            ? `${outputFormat} · ${clipDurationLabel} · ${(blob.size / (1024 * 1024)).toFixed(2)} MB`
+            : `${resolution} · ${outputFormat} · ${clipDurationLabel} · ${(blob.size / (1024 * 1024)).toFixed(2)} MB`,
+          subNote: `Rendered ${startLabel} to ${endLabel} in browser`,
           ytDlpCommand:
             mode === 'youtube'
               ? buildYtDlpCutCommand(videoId, resolution, outputFormat, startTime, endTime)
@@ -1079,12 +1053,12 @@ export default function VideoCutterStudio() {
       });
 
       setProgressPercent(100);
-      setProgressStage('Clip ready! Download started automatically.');
+      setProgressStage('Download started');
       triggerDownload(nextBlobUrl, outputFilename);
-      showToast(`Downloaded ${outputFilename}`, 'success');
+      showToast(`Saved ${outputFilename}`, 'success');
     } catch (err: unknown) {
       const errorObj = err as Error & { rateLimited?: boolean; ytDlpCommand?: string };
-      const message = errorObj?.message || 'Failed to render clip.';
+      const message = errorObj?.message || 'Failed to render clip';
 
       if (mode === 'youtube') {
         const ytDlpCmd =
@@ -1097,16 +1071,16 @@ export default function VideoCutterStudio() {
           return {
             filename: outputFilename,
             blobUrl: null,
-            metaTag: `${isAudioOnly ? outputFormat : `${resolution} • ${outputFormat}`} • ${clipDurationLabel}`,
+            metaTag: `${isAudioOnly ? outputFormat : `${resolution} · ${outputFormat}`} · ${clipDurationLabel}`,
             subNote:
-              'YouTube blocked or rate-limited server stream proxying. Run the one-click yt-dlp command below or upload a local video file for instant browser cutting.',
+              'YouTube blocked server stream proxying on this IP. Run the yt-dlp command below or upload a local video file.',
             ytDlpCommand: ytDlpCmd,
             isFallbackOnly: true,
           };
         });
-        showToast('YouTube stream blocked on this IP — one-click yt-dlp fallback ready.', 'error');
+        showToast('YouTube stream blocked — yt-dlp command ready', 'error');
       } else {
-        showToast(`FFmpeg Error: ${message}`, 'error');
+        showToast(`FFmpeg error: ${message}`, 'error');
       }
     } finally {
       if (ffmpegRef.current && cleanupFiles.length > 0) {
@@ -1127,7 +1101,7 @@ export default function VideoCutterStudio() {
   const startPct = Math.max(0, Math.min(100, (startTime / safeDuration) * 100));
   const endPct = Math.max(startPct, Math.min(100, (endTime / safeDuration) * 100));
   const clipDuration = Math.max(0, endTime - startTime);
-  const tickCount = Math.min(80, Math.max(16, Math.round(20 * zoom)));
+  const tickCount = Math.min(90, Math.max(20, Math.round(24 * zoom)));
   const isAudioFormat = outputFormat === 'MP3' || outputFormat === 'WAV';
 
   const embedSrc = origin
@@ -1137,76 +1111,82 @@ export default function VideoCutterStudio() {
     : '';
 
   return (
-    <div className="min-h-screen text-white selection:bg-brand-pink selection:text-white">
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-40 w-full border-b border-white/10 bg-[#131e4a]/80 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          {/* Brand Logo */}
-          <div className="flex shrink-0 items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-brand-purple via-brand-pink to-orange-400 shadow-lg shadow-brand-pink/30">
-              <Scissors className="h-5 w-5 text-white" strokeWidth={2.5} />
-            </div>
-            <div className="flex items-center">
-              <span className="bg-gradient-to-r from-white via-blue-100 to-pink-200 bg-clip-text text-xl font-extrabold tracking-tight text-transparent">
-                ClipForge
-              </span>
-              <span className="ml-2 hidden rounded-full border border-brand-pink/40 bg-brand-pink/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-pink-300 sm:inline-block">
-                MS Precision
-              </span>
-            </div>
+    <div className="min-h-screen bg-studio-bg text-studio-text selection:bg-studio-accent selection:text-white">
+      {/* Top Studio Bar (56px height) */}
+      <header className="sticky top-0 z-40 border-b border-[#ededed]/[0.08] bg-studio-well/95 backdrop-blur-sm">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
+          {/* Flat Product Mark */}
+          <div className="flex shrink-0 items-center gap-2">
+            <Scissors className="h-4 w-4 text-studio-text" strokeWidth={1.5} />
+            <span className="text-base font-semibold tracking-tight text-studio-text">
+              ClipForge
+            </span>
           </div>
 
-          {/* Quick Format Presets & Local Upload */}
-          <div className="flex items-center gap-2 sm:gap-4">
-            <div className="hidden items-center gap-4 text-xs font-medium text-blue-200/80 md:flex">
-              <button
-                type="button"
-                onClick={() => {
-                  setOutputFormat('MP3');
-                  showToast('Preset: YouTube → MP3 (320kbps)', 'info');
-                }}
-                className={`flex items-center gap-1.5 transition hover:text-white ${
-                  outputFormat === 'MP3' ? 'font-semibold text-white' : ''
-                }`}
-              >
-                <Music className="h-3.5 w-3.5 text-pink-400" />
-                <span>YouTube → MP3</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOutputFormat('GIF');
-                  showToast('Preset: YouTube → GIF (Animated)', 'info');
-                }}
-                className={`flex items-center gap-1.5 transition hover:text-white ${
-                  outputFormat === 'GIF' ? 'font-semibold text-white' : ''
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5 text-purple-400" />
-                <span>YouTube → GIF</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOutputFormat('MP4');
-                  showToast('Preset: YouTube → MP4 (H.264/AAC)', 'info');
-                }}
-                className={`flex items-center gap-1.5 transition hover:text-white ${
-                  outputFormat === 'MP4' ? 'font-semibold text-white' : ''
-                }`}
-              >
-                <Film className="h-3.5 w-3.5 text-blue-400" />
-                <span>YouTube → MP4</span>
-              </button>
+          {/* Integrated YouTube URL Bar */}
+          <form onSubmit={handleLoadYouTube} className="hidden max-w-xl flex-1 items-center gap-2 md:flex">
+            <div className="relative flex-1">
+              <Link2
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                strokeWidth={1.5}
+              />
+              <input
+                type="text"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="Paste YouTube URL or video ID"
+                className="h-9 w-full rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-9 pr-3 text-sm text-studio-text placeholder:text-studio-muted transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isLoadingMeta}
+              className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-4 text-sm font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.98] disabled:opacity-50"
+            >
+              {isLoadingMeta ? (
+                <Loader2 className="h-4 w-4 animate-spin text-studio-secondary" strokeWidth={1.5} />
+              ) : (
+                <span>Load</span>
+              )}
+            </button>
+          </form>
+
+          {/* Right Controls: Quick Format Switcher + Local Upload */}
+          <div className="flex shrink-0 items-center gap-3">
+            <div
+              role="group"
+              aria-label="Quick format presets"
+              className="hidden items-center rounded-lg border border-[#ededed]/[0.08] bg-studio-panel p-1 sm:flex"
+            >
+              {QUICK_PRESETS.map((preset) => {
+                const active = outputFormat === preset.format;
+                return (
+                  <button
+                    key={preset.format}
+                    type="button"
+                    onClick={() => {
+                      setOutputFormat(preset.format);
+                      showToast(`Format set to ${preset.label}`, 'info');
+                    }}
+                    className={`h-7 rounded-md px-3 font-mono text-xs transition-colors duration-150 ease-studio ${
+                      active
+                        ? 'bg-studio-raised font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                        : 'text-studio-muted hover:text-studio-secondary'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
             </div>
 
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/15 active:scale-95"
+              className="flex h-9 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-4 text-sm font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-colors duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.98]"
             >
-              <Upload className="h-4 w-4 text-pink-400" />
-              <span>Upload Local Video</span>
+              <Upload className="h-4 w-4 text-studio-secondary" strokeWidth={1.5} />
+              <span>Upload video</span>
             </button>
             <input
               ref={fileInputRef}
@@ -1219,369 +1199,347 @@ export default function VideoCutterStudio() {
         </div>
       </header>
 
-      {/* Main Studio Container */}
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {/* YouTube URL Loader Bar */}
-        <section className="rounded-2xl border border-white/10 bg-[#1c2d6b]/80 p-3 shadow-xl backdrop-blur-sm sm:p-4">
-          <form onSubmit={handleLoadYouTube} className="flex flex-col gap-2.5 sm:flex-row">
-            <div className="relative flex-1">
-              <div className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
-                <Youtube className="h-5 w-5 text-red-500" />
-              </div>
-              <input
-                type="text"
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="Paste YouTube URL (watch?v=, youtu.be/, shorts/) or 11-char ID..."
-                className="w-full rounded-xl border border-white/15 bg-[#121e4a] py-3 pl-11 pr-4 text-sm text-white placeholder-blue-300/50 transition focus:border-brand-pink focus:outline-none focus:ring-2 focus:ring-brand-pink/30"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={isLoadingMeta}
-              className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-blueBtn px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500 active:scale-95 disabled:opacity-60"
-            >
-              {isLoadingMeta ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Loading...</span>
-                </>
-              ) : (
-                <>
-                  <span>Load Video</span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Active Track Info & Optional Datacenter Rate-Limit Notice */}
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-blue-200/80">
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                  mode === 'youtube'
-                    ? 'border border-red-400/30 bg-red-500/20 text-red-200'
-                    : 'border border-emerald-400/30 bg-emerald-500/20 text-emerald-200'
-                }`}
-              >
-                {mode === 'youtube' ? 'YouTube IFrame' : 'Local File'}
-              </span>
-              <span className="truncate font-medium text-white">{videoTitle}</span>
-              <span className="hidden text-blue-300/60 sm:inline">• {videoAuthor}</span>
-            </div>
-            <span className="font-mono text-[11px] text-blue-300/70">
-              {isMultiThreadWasm ? 'WASM Multi-Thread Ready' : 'WASM Client Engine Ready'}
-            </span>
-          </div>
-
-          {streamWarning && mode === 'youtube' && (
-            <div className="mt-3 flex flex-col gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-xs text-amber-100 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-                <span>{streamWarning}</span>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyToClipboard(
-                      buildYtDlpCutCommand(videoId, resolution, outputFormat, startTime, endTime),
-                      'warn-ytdlp',
-                      'Copied exact millisecond yt-dlp command!'
-                    )
-                  }
-                  className="flex items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-400/20 px-2.5 py-1.5 font-semibold text-amber-100 transition hover:bg-amber-400/30"
-                >
-                  {copiedId === 'warn-ytdlp' ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : (
-                    <Terminal className="h-3.5 w-3.5" />
-                  )}
-                  <span>Copy yt-dlp</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 font-semibold text-white transition hover:bg-white/20"
-                >
-                  Upload Local
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-
-        {/* Video Player Stage */}
-        <section className="group relative aspect-video overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl">
-          {/* Official YouTube IFrame Player */}
-          <div className={`h-full w-full ${mode === 'youtube' ? 'block' : 'hidden'}`}>
-            {embedSrc ? (
-              <iframe
-                ref={ytIframeRef}
-                id="clipforge-yt-player"
-                src={embedSrc}
-                title="ClipForge YouTube Player"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="h-full w-full border-0"
-                {...({ credentialless: '' } as Record<string, string>)}
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-[#0f1738] text-sm text-blue-200/70">
-                Initializing YouTube IFrame Player...
-              </div>
-            )}
-          </div>
-
-          {/* Local HTML5 Video Player */}
-          <div className={`relative h-full w-full bg-black ${mode === 'local' ? 'block' : 'hidden'}`}>
-            <video
-              ref={localVideoRef}
-              src={localBlobUrl || undefined}
-              controls
-              playsInline
-              onLoadedMetadata={handleLocalVideoMetadata}
-              className="h-full w-full object-contain"
+      {/* Main Workstation Shell */}
+      <main className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
+        {/* Mobile URL Input */}
+        <form onSubmit={handleLoadYouTube} className="flex items-center gap-2 md:hidden">
+          <div className="relative flex-1">
+            <Link2
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+              strokeWidth={1.5}
+            />
+            <input
+              type="text"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              placeholder="Paste YouTube URL or video ID"
+              className="h-10 w-full rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-9 pr-3 text-sm text-studio-text placeholder:text-studio-muted focus:border-[#ededed]/25 focus:outline-none"
             />
           </div>
+          <button
+            type="submit"
+            disabled={isLoadingMeta}
+            className="flex h-10 shrink-0 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-4 text-sm font-medium text-studio-text"
+          >
+            {isLoadingMeta ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} /> : 'Load'}
+          </button>
+        </form>
 
-          {/* 60fps Live Millisecond HUD Overlay */}
-          <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-2">
-            {isPreviewLooping && (
-              <div className="flex items-center gap-1.5 rounded-lg bg-brand-pink px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-lg">
-                <span className="h-2 w-2 animate-ping rounded-full bg-white" />
-                <span>Looping A → B</span>
-              </div>
-            )}
-            <div className="rounded-lg border border-white/15 bg-black/75 px-3 py-1 font-mono text-xs font-semibold text-emerald-400 shadow-lg backdrop-blur-md sm:text-sm">
-              <span ref={liveClockRef}>{formatTimeMs(startTime)}</span>
-              <span className="mx-1 text-white/40">/</span>
-              <span className="text-white/80">{formatTimeMs(duration)}</span>
+        {/* Optional Datacenter Rate-Limit Notice */}
+        {streamWarning && mode === 'youtube' && (
+          <div className="flex flex-col gap-3 rounded-xl border border-studio-warning/30 bg-studio-panel p-4 text-sm text-studio-secondary sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-studio-warning"
+                strokeWidth={1.5}
+              />
+              <span className="leading-5">{streamWarning}</span>
             </div>
-          </div>
-        </section>
-
-        {/* Timeline & Precision Controls Panel */}
-        <section className="space-y-5">
-          {/* Header Row */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-base font-bold tracking-tight text-white sm:text-lg">
-                Select Clip Range
-              </h2>
-              <span className="rounded-full border border-white/10 bg-[#2b3f87] px-3 py-1 font-mono text-xs font-semibold text-blue-100">
-                {formatTimeMs(clipDuration)} selected
-              </span>
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                onClick={handleDownloadThumbnail}
-                className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-medium text-blue-100 transition hover:bg-white/15 hover:text-white active:scale-95"
+                onClick={() =>
+                  copyToClipboard(
+                    buildYtDlpCutCommand(videoId, resolution, outputFormat, startTime, endTime),
+                    'warn-ytdlp',
+                    'Copied yt-dlp command'
+                  )
+                }
+                className="flex h-8 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-[#2b2b2e]"
               >
-                <ImageIcon className="h-3.5 w-3.5 text-blue-300" />
-                <span>Download Thumbnail</span>
-              </button>
-            </div>
-
-            <div className="ml-auto flex items-center gap-4">
-              {/* Zoom Clip Range Slider (1x to 25x) */}
-              <div className="flex items-center gap-2">
-                <ZoomIn className="h-3.5 w-3.5 text-blue-300" />
-                <span className="whitespace-nowrap text-xs font-medium text-blue-200">
-                  Zoom Clip Range
-                </span>
-                <input
-                  type="range"
-                  min={1}
-                  max={25}
-                  step={0.5}
-                  value={zoom}
-                  onChange={(e) => handleZoomChange(Number.parseFloat(e.target.value))}
-                  className="zoom-slider w-24 sm:w-28"
-                  title="Zoom timeline (1x–25x) for sub-10ms handle dragging"
-                />
-                <span className="w-9 font-mono text-[11px] text-blue-300">{zoom.toFixed(1)}x</span>
-              </div>
-
-              {/* Preview Selected (A -> B Loop) */}
-              <button
-                type="button"
-                onClick={togglePreviewLoop}
-                className={`flex min-w-[88px] flex-col items-center justify-center rounded-xl border px-3.5 py-2.5 text-white shadow-lg transition active:scale-95 ${
-                  isPreviewLooping
-                    ? 'preview-active-ring border-pink-300/40 bg-brand-pink shadow-brand-pink/30 hover:bg-brand-pinkHover'
-                    : 'border-blue-400/30 bg-brand-blueBtn shadow-blue-600/30 hover:bg-blue-500'
-                }`}
-              >
-                {isPreviewLooping ? (
-                  <Square className="mb-0.5 h-4 w-4 fill-current" />
+                {copiedId === 'warn-ytdlp' ? (
+                  <Check className="h-4 w-4 text-studio-positive" strokeWidth={1.5} />
                 ) : (
-                  <Play className="mb-0.5 h-4 w-4 fill-current" />
+                  <Terminal className="h-4 w-4 text-studio-secondary" strokeWidth={1.5} />
                 )}
-                <span className="text-center text-[10px] font-extrabold uppercase leading-tight tracking-wider">
-                  {isPreviewLooping ? (
-                    <>
-                      STOP
-                      <br />
-                      PREVIEW
-                    </>
-                  ) : (
-                    <>
-                      PREVIEW
-                      <br />
-                      SELECTED
-                    </>
-                  )}
-                </span>
+                <span>Copy yt-dlp</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-8 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-[#2b2b2e]"
+              >
+                Upload local
               </button>
             </div>
           </div>
+        )}
 
-          {/* Interactive Dual-Handle Timeline Track */}
-          <div className="space-y-2">
-            <div ref={timelineScrollRef} className="timeline-scroll w-full overflow-x-auto pb-1.5">
-              <div
-                ref={timelineTrackRef}
-                onClick={handleTrackClick}
-                style={{ width: `${zoom * 100}%` }}
-                className="relative h-14 cursor-pointer select-none overflow-visible rounded-2xl border border-white/10 bg-[#273a82]/90"
-              >
-                {/* Tick Marks */}
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-between px-3 opacity-35">
-                  {Array.from({ length: tickCount + 1 }).map((_, idx) => (
-                    <div
-                      key={idx}
-                      className={
-                        idx % 5 === 0
-                          ? 'h-6 w-[1.5px] rounded-full bg-white/60'
-                          : 'h-3 w-[1px] rounded-full bg-white/30'
-                      }
+        {/* 12-Column Desktop Workstation Grid */}
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          {/* Left 8 Columns: Monitor + Precision Timeline Deck */}
+          <div className="space-y-4 lg:col-span-8">
+            {/* Video Monitor Panel */}
+            <section className="overflow-hidden rounded-2xl border border-[#ededed]/[0.08] bg-studio-well">
+              <div className="relative aspect-video bg-black">
+                {/* YouTube IFrame Player */}
+                <div className={`h-full w-full ${mode === 'youtube' ? 'block' : 'hidden'}`}>
+                  {embedSrc ? (
+                    <iframe
+                      ref={ytIframeRef}
+                      id="clipforge-yt-player"
+                      src={embedSrc}
+                      title="ClipForge video monitor"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      className="h-full w-full border-0"
+                      {...({ credentialless: '' } as Record<string, string>)}
                     />
-                  ))}
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-studio-well text-sm text-studio-muted">
+                      Loading video player
+                    </div>
+                  )}
                 </div>
 
-                {/* Selected Range Highlight Bar */}
+                {/* Local HTML5 Video Player */}
                 <div
-                  className="pointer-events-none absolute bottom-1.5 top-1.5 border-y-2 border-brand-pink/80 bg-gradient-to-r from-brand-purple/50 via-brand-pink/40 to-brand-pink/50"
-                  style={{
-                    left: `${startPct}%`,
-                    width: `${Math.max(0.2, endPct - startPct)}%`,
-                  }}
-                />
-
-                {/* Live Green Playhead Needle */}
-                <div
-                  ref={playheadNeedleRef}
-                  className="pointer-events-none absolute bottom-0 top-0 z-20 w-0.5 bg-emerald-400 shadow-[0_0_8px_#34d399]"
-                  style={{ left: `${startPct}%` }}
+                  className={`relative h-full w-full bg-black ${mode === 'local' ? 'block' : 'hidden'}`}
                 >
-                  <div className="-ml-[4px] -mt-1 h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                  <video
+                    ref={localVideoRef}
+                    src={localBlobUrl || undefined}
+                    controls
+                    playsInline
+                    onLoadedMetadata={handleLocalVideoMetadata}
+                    className="h-full w-full object-contain"
+                  />
                 </div>
 
-                {/* Point A Handle (Start) */}
-                <div
-                  role="slider"
-                  tabIndex={0}
-                  aria-label="Start Time Handle (Point A)"
-                  aria-valuemin={0}
-                  aria-valuemax={duration}
-                  aria-valuenow={startTime}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    setDraggingHandle('start');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowLeft') {
-                      e.preventDefault();
-                      nudgeTime('start', e.shiftKey ? -0.1 : -0.01);
-                    } else if (e.key === 'ArrowRight') {
-                      e.preventDefault();
-                      nudgeTime('start', e.shiftKey ? 0.1 : 0.01);
-                    }
-                  }}
-                  style={{ left: `${startPct}%` }}
-                  className={`timeline-handle absolute bottom-1 top-1 z-20 -ml-2 flex w-4 cursor-ew-resize items-center justify-center rounded-lg border-2 border-white/90 bg-gradient-to-b from-[#a855f7] to-[#7e22ce] shadow-lg ${
-                    draggingHandle === 'start' ? 'active' : ''
-                  }`}
-                >
-                  <div className="h-5 w-0.5 rounded-full bg-white/80" />
-                </div>
-
-                {/* Point B Handle (End) */}
-                <div
-                  role="slider"
-                  tabIndex={0}
-                  aria-label="End Time Handle (Point B)"
-                  aria-valuemin={0}
-                  aria-valuemax={duration}
-                  aria-valuenow={endTime}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    setDraggingHandle('end');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowLeft') {
-                      e.preventDefault();
-                      nudgeTime('end', e.shiftKey ? -0.1 : -0.01);
-                    } else if (e.key === 'ArrowRight') {
-                      e.preventDefault();
-                      nudgeTime('end', e.shiftKey ? 0.1 : 0.01);
-                    }
-                  }}
-                  style={{ left: `${endPct}%` }}
-                  className={`timeline-handle absolute bottom-1 top-1 z-20 -ml-2 flex w-4 cursor-ew-resize items-center justify-center rounded-lg border-2 border-white/90 bg-gradient-to-b from-[#f43f5e] to-[#e11d48] shadow-lg ${
-                    draggingHandle === 'end' ? 'active' : ''
-                  }`}
-                >
-                  <div className="h-5 w-0.5 rounded-full bg-white/80" />
+                {/* 60fps Calibrated Millisecond Timecode HUD */}
+                <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-2">
+                  {isPreviewLooping && (
+                    <span className="rounded-md border border-studio-accent/40 bg-studio-well/90 px-2 py-1 font-mono text-xs text-studio-accent">
+                      Looping A → B
+                    </span>
+                  )}
+                  <div className="rounded-md border border-[#ededed]/[0.12] bg-studio-well/90 px-3 py-1 font-mono text-xs tabular-nums text-studio-text">
+                    <span ref={liveClockRef}>{formatTimeMs(startTime)}</span>
+                    <span className="mx-1.5 text-studio-muted">/</span>
+                    <span className="text-studio-secondary">{formatTimeMs(duration)}</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Marker Readouts */}
-            <div className="flex items-center justify-between px-1 font-mono text-xs">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-purple-300">
-                  <span className="h-2 w-2 rounded-full bg-purple-400" />
-                  Point A: {formatTimeMs(startTime)}
-                </span>
-                <span className="inline-flex items-center gap-1.5 font-semibold text-pink-300">
-                  <span className="h-2 w-2 rounded-full bg-pink-500" />
-                  Point B: {formatTimeMs(endTime)}
+              {/* Quiet Source Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#ededed]/[0.08] bg-studio-panel px-4 py-3 text-xs">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0 font-mono text-studio-muted">
+                    {mode === 'youtube' ? 'YouTube' : 'Local'}
+                  </span>
+                  <span className="text-studio-muted">·</span>
+                  <span className="truncate font-medium text-studio-text">{videoTitle}</span>
+                  <span className="hidden text-studio-muted sm:inline">· {videoAuthor}</span>
+                </div>
+                <span className="font-mono tabular-nums text-studio-muted">
+                  {isMultiThreadWasm ? 'WASM multi-thread' : 'WASM single-thread'}
                 </span>
               </div>
-              <span className="hidden text-[11px] text-blue-300/70 sm:inline">
-                Click track to seek • Drag A/B handles or nudge ±10ms / ±100ms
-              </span>
-            </div>
+            </section>
+
+            {/* Calibrated Precision Timeline Deck */}
+            <section className="space-y-4 rounded-2xl border border-[#ededed]/[0.08] bg-studio-panel p-4 sm:p-5">
+              {/* Timeline Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={togglePreviewLoop}
+                    className={`flex h-9 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors duration-150 ease-studio active:scale-[0.98] ${
+                      isPreviewLooping
+                        ? 'border-studio-accent/60 bg-studio-accent text-white'
+                        : 'border-[#ededed]/[0.08] bg-studio-raised text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-[#2b2b2e]'
+                    }`}
+                  >
+                    {isPreviewLooping ? (
+                      <Square className="h-4 w-4" strokeWidth={1.5} />
+                    ) : (
+                      <Play className="h-4 w-4" strokeWidth={1.5} />
+                    )}
+                    <span>{isPreviewLooping ? 'Stop loop' : 'Preview loop'}</span>
+                  </button>
+
+                  <div className="flex items-center gap-2 text-xs text-studio-secondary">
+                    <span>Selection</span>
+                    <span className="font-mono tabular-nums text-studio-text">
+                      {formatTimeMs(clipDuration)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Zoom Slider (1x to 25x) */}
+                <div className="flex items-center gap-3">
+                  <ZoomIn className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
+                  <span className="text-xs text-studio-secondary">Zoom</span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={25}
+                    step={0.5}
+                    value={zoom}
+                    onChange={(e) => handleZoomChange(Number.parseFloat(e.target.value))}
+                    className="zoom-slider w-28 sm:w-32"
+                    aria-label="Timeline zoom"
+                  />
+                  <span className="w-10 text-right font-mono text-xs tabular-nums text-studio-secondary">
+                    {zoom.toFixed(1)}x
+                  </span>
+                </div>
+              </div>
+
+              {/* Interactive Dual-Handle Track */}
+              <div ref={timelineScrollRef} className="timeline-scroll w-full overflow-x-auto pb-2">
+                <div
+                  ref={timelineTrackRef}
+                  onClick={handleTrackClick}
+                  style={{ width: `${zoom * 100}%` }}
+                  className="relative h-14 cursor-pointer select-none overflow-visible rounded-lg border border-[#ededed]/[0.08] bg-studio-well"
+                >
+                  {/* Calibrated Ruler Ticks */}
+                  <div className="pointer-events-none absolute inset-x-3 inset-y-0 flex items-end justify-between pb-1">
+                    {Array.from({ length: tickCount + 1 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className={
+                          idx % 5 === 0
+                            ? 'h-5 w-px bg-[#ededed]/25'
+                            : 'h-2.5 w-px bg-[#ededed]/10'
+                        }
+                      />
+                    ))}
+                  </div>
+
+                  {/* Selected Cut Range (Single Signal Accent) */}
+                  <div
+                    className="pointer-events-none absolute bottom-1 top-1 border-y border-studio-accent bg-studio-accentSoft"
+                    style={{
+                      left: `${startPct}%`,
+                      width: `${Math.max(0.25, endPct - startPct)}%`,
+                    }}
+                  />
+
+                  {/* Live Playhead Needle */}
+                  <div
+                    ref={playheadNeedleRef}
+                    className="pointer-events-none absolute bottom-0 top-0 z-20 w-px bg-studio-text"
+                    style={{ left: `${startPct}%` }}
+                  >
+                    <div className="-ml-[3px] h-2 w-[7px] rounded-b-sm bg-studio-text" />
+                  </div>
+
+                  {/* Handle A (Start) */}
+                  <div
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="Start point A"
+                    aria-valuemin={0}
+                    aria-valuemax={duration}
+                    aria-valuenow={startTime}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setDraggingHandle('start');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        nudgeTime('start', e.shiftKey ? -0.1 : -0.01);
+                      } else if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        nudgeTime('start', e.shiftKey ? 0.1 : 0.01);
+                      }
+                    }}
+                    style={{ left: `${startPct}%` }}
+                    className={`timeline-handle absolute bottom-0.5 top-0.5 z-20 -ml-2 flex w-4 cursor-ew-resize items-center justify-center rounded-md bg-studio-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-text ${
+                      draggingHandle === 'start' ? 'active' : ''
+                    }`}
+                  >
+                    <div className="h-4 w-0.5 rounded-full bg-studio-well/80" />
+                  </div>
+
+                  {/* Handle B (End) */}
+                  <div
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="End point B"
+                    aria-valuemin={0}
+                    aria-valuemax={duration}
+                    aria-valuenow={endTime}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setDraggingHandle('end');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        nudgeTime('end', e.shiftKey ? -0.1 : -0.01);
+                      } else if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        nudgeTime('end', e.shiftKey ? 0.1 : 0.01);
+                      }
+                    }}
+                    style={{ left: `${endPct}%` }}
+                    className={`timeline-handle absolute bottom-0.5 top-0.5 z-20 -ml-2 flex w-4 cursor-ew-resize items-center justify-center rounded-md bg-studio-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-text ${
+                      draggingHandle === 'end' ? 'active' : ''
+                    }`}
+                  >
+                    <div className="h-4 w-0.5 rounded-full bg-studio-well/80" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Calibrated A/B Keycap Readout Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-4">
+                  <span className="inline-flex items-center gap-2 font-mono tabular-nums text-studio-text">
+                    <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 text-[11px] text-studio-secondary">
+                      A
+                    </kbd>
+                    {formatTimeMs(startTime)}
+                  </span>
+                  <span className="inline-flex items-center gap-2 font-mono tabular-nums text-studio-text">
+                    <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 text-[11px] text-studio-secondary">
+                      B
+                    </kbd>
+                    {formatTimeMs(endTime)}
+                  </span>
+                </div>
+                <span className="hidden text-studio-muted sm:inline">
+                  Click track to seek · Use arrow keys on handles for ±10ms
+                </span>
+              </div>
+            </section>
           </div>
 
-          {/* Start Time & End Time Precision Inputs */}
-          <div className="grid grid-cols-1 gap-4 pt-1 md:grid-cols-2 sm:gap-6">
-            {/* Point A */}
-            <div className="space-y-2">
+          {/* Right 4 Columns: Precision Trim & Export Inspector Rail */}
+          <aside className="space-y-4 lg:col-span-4">
+            {/* Precision Timecode Panel */}
+            <section className="space-y-4 rounded-2xl border border-[#ededed]/[0.08] bg-studio-panel p-5">
               <div className="flex items-center justify-between">
-                <label
-                  htmlFor="startTimeInput"
-                  className="flex items-center gap-1.5 text-xs font-bold text-white sm:text-sm"
-                >
-                  <span className="h-2 w-2 rounded-full bg-purple-400" />
-                  Start Time (MM:SS.mmm)
-                </label>
-                <div className="flex items-center gap-1 font-mono text-[11px]">
-                  {([-0.1, -0.01, 0.01, 0.1] as const).map((delta) => (
-                    <button
-                      key={delta}
-                      type="button"
-                      onClick={() => nudgeTime('start', delta)}
-                      className="rounded bg-white/10 px-1.5 py-0.5 text-blue-200 transition hover:bg-white/20"
-                    >
-                      {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
-                    </button>
-                  ))}
-                </div>
+                <h2 className="text-sm font-medium text-studio-text">Trim boundaries</h2>
+                <span className="font-mono text-xs tabular-nums text-studio-muted">MM:SS.mmm</span>
               </div>
-              <div className="flex items-stretch gap-2.5">
+
+              {/* Point A Control */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="startTimeInput"
+                    className="flex items-center gap-2 text-xs text-studio-secondary"
+                  >
+                    <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
+                      A
+                    </kbd>
+                    <span>Start point</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleSetCurrent('start')}
+                    className="text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text"
+                  >
+                    Set current
+                  </button>
+                </div>
+
                 <input
                   id="startTimeInput"
                   type="text"
@@ -1592,47 +1550,50 @@ export default function VideoCutterStudio() {
                     if (e.key === 'Enter') commitStartInput();
                   }}
                   placeholder="00:00.000"
-                  className={`min-w-0 flex-1 rounded-xl border bg-[#2c3f84] px-4 py-3 font-mono text-sm font-semibold text-white transition focus:outline-none focus:ring-2 sm:text-base ${
+                  className={`h-10 w-full rounded-lg border bg-studio-raised px-3 font-mono text-sm tabular-nums text-studio-text transition-colors duration-150 ease-studio focus:outline-none ${
                     startInputError
-                      ? 'border-rose-400 focus:border-rose-400 focus:ring-rose-400/30'
-                      : 'border-white/15 focus:border-purple-400 focus:ring-purple-400/30'
+                      ? 'border-studio-negative'
+                      : 'border-[#ededed]/[0.08] focus:border-[#ededed]/25'
                   }`}
                 />
-                <button
-                  type="button"
-                  onClick={() => handleSetCurrent('start')}
-                  className="flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-[#27397d] px-4 py-3 text-xs font-semibold text-white transition hover:bg-[#324899] active:scale-95 sm:text-sm"
-                >
-                  <Scissors className="h-4 w-4 text-purple-300" />
-                  <span>Set Current</span>
-                </button>
-              </div>
-            </div>
 
-            {/* Point B */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="endTimeInput"
-                  className="flex items-center gap-1.5 text-xs font-bold text-white sm:text-sm"
-                >
-                  <span className="h-2 w-2 rounded-full bg-pink-500" />
-                  End Time (MM:SS.mmm)
-                </label>
-                <div className="flex items-center gap-1 font-mono text-[11px]">
+                <div className="grid grid-cols-4 gap-1.5">
                   {([-0.1, -0.01, 0.01, 0.1] as const).map((delta) => (
                     <button
                       key={delta}
                       type="button"
-                      onClick={() => nudgeTime('end', delta)}
-                      className="rounded bg-white/10 px-1.5 py-0.5 text-blue-200 transition hover:bg-white/20"
+                      onClick={() => nudgeTime('start', delta)}
+                      className="h-7 rounded-md border border-[#ededed]/[0.08] bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
                     >
                       {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
                     </button>
                   ))}
                 </div>
               </div>
-              <div className="flex items-stretch gap-2.5">
+
+              <div className="border-t border-[#ededed]/[0.08]" />
+
+              {/* Point B Control */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="endTimeInput"
+                    className="flex items-center gap-2 text-xs text-studio-secondary"
+                  >
+                    <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
+                      B
+                    </kbd>
+                    <span>End point</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleSetCurrent('end')}
+                    className="text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text"
+                  >
+                    Set current
+                  </button>
+                </div>
+
                 <input
                   id="endTimeInput"
                   type="text"
@@ -1643,224 +1604,252 @@ export default function VideoCutterStudio() {
                     if (e.key === 'Enter') commitEndInput();
                   }}
                   placeholder="00:00.000"
-                  className={`min-w-0 flex-1 rounded-xl border bg-[#2c3f84] px-4 py-3 font-mono text-sm font-semibold text-white transition focus:outline-none focus:ring-2 sm:text-base ${
+                  className={`h-10 w-full rounded-lg border bg-studio-raised px-3 font-mono text-sm tabular-nums text-studio-text transition-colors duration-150 ease-studio focus:outline-none ${
                     endInputError
-                      ? 'border-rose-400 focus:border-rose-400 focus:ring-rose-400/30'
-                      : 'border-white/15 focus:border-pink-400 focus:ring-pink-400/30'
+                      ? 'border-studio-negative'
+                      : 'border-[#ededed]/[0.08] focus:border-[#ededed]/25'
                   }`}
                 />
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {([-0.1, -0.01, 0.01, 0.1] as const).map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      onClick={() => nudgeTime('end', delta)}
+                      className="h-7 rounded-md border border-[#ededed]/[0.08] bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
+                    >
+                      {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            {/* Export Settings Panel */}
+            <section className="space-y-4 rounded-2xl border border-[#ededed]/[0.08] bg-studio-panel p-5">
+              <h2 className="text-sm font-medium text-studio-text">Export settings</h2>
+
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="outputFormatSelect" className="block text-xs text-studio-secondary">
+                    Format
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="outputFormatSelect"
+                      value={outputFormat}
+                      onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
+                      className="h-10 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-3 pr-9 text-sm text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                    >
+                      {FORMAT_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value} className="bg-studio-panel text-studio-text">
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                      strokeWidth={1.5}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="videoQualitySelect" className="block text-xs text-studio-secondary">
+                    Resolution
+                  </label>
+                  <div className="relative">
+                    <select
+                      id="videoQualitySelect"
+                      value={resolution}
+                      disabled={isAudioFormat}
+                      onChange={(e) => setResolution(e.target.value as VideoResolution)}
+                      className="h-10 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-3 pr-9 text-sm text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {STANDARD_RESOLUTIONS.map((resKey) => {
+                        const detected = mode === 'local' || availableResolutions.includes(resKey);
+                        return (
+                          <option key={resKey} value={resKey} className="bg-studio-panel text-studio-text">
+                            {RESOLUTION_LABELS[resKey]}
+                            {!detected ? ' · Nearest' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <ChevronDown
+                      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                      strokeWidth={1.5}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Primary + Secondary Actions */}
+              <div className="space-y-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => handleSetCurrent('end')}
-                  className="flex shrink-0 items-center gap-2 rounded-xl border border-white/15 bg-[#27397d] px-4 py-3 text-xs font-semibold text-white transition hover:bg-[#324899] active:scale-95 sm:text-sm"
+                  disabled={isProcessing}
+                  onClick={handleCreateClip}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-studio-text px-4 text-sm font-medium text-studio-bg transition-colors duration-150 ease-studio hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Scissors className="h-4 w-4 text-pink-300" />
-                  <span>Set Current</span>
+                  {isProcessing ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+                      <span className="font-mono tabular-nums">Rendering {progressPercent}%</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {isAudioFormat
+                          ? `Create ${outputFormat} clip`
+                          : `Create ${outputFormat} · ${resolution}`}
+                      </span>
+                      <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadThumbnail}
+                  className="flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-4 text-sm font-medium text-studio-secondary shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors duration-150 ease-studio hover:bg-[#2b2b2e] hover:text-studio-text active:scale-[0.98]"
+                >
+                  <ImageIcon className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
+                  <span>Download thumbnail</span>
                 </button>
               </div>
-            </div>
-          </div>
+            </section>
 
-          {/* Output Format & Resolution Selectors */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-6">
-            <div className="space-y-2">
-              <label htmlFor="outputFormatSelect" className="block text-xs font-bold text-white sm:text-sm">
-                Output Format
-              </label>
-              <div className="relative">
-                <select
-                  id="outputFormatSelect"
-                  value={outputFormat}
-                  onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
-                  className="w-full cursor-pointer appearance-none rounded-xl border border-white/15 bg-[#2c3f84] px-4 py-3.5 text-sm font-medium text-white transition focus:border-brand-pink focus:outline-none sm:text-base"
-                >
-                  {FORMAT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value} className="bg-[#162456] text-white">
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-200" />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label htmlFor="videoQualitySelect" className="block text-xs font-bold text-white sm:text-sm">
-                Video Quality &amp; Resolution
-              </label>
-              <div className="relative">
-                <select
-                  id="videoQualitySelect"
-                  value={resolution}
-                  disabled={isAudioFormat}
-                  onChange={(e) => setResolution(e.target.value as VideoResolution)}
-                  className="w-full cursor-pointer appearance-none rounded-xl border border-white/15 bg-[#2c3f84] px-4 py-3.5 text-sm font-medium text-white transition focus:border-brand-pink focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 sm:text-base"
-                >
-                  {STANDARD_RESOLUTIONS.map((resKey) => {
-                    const detected = mode === 'local' || availableResolutions.includes(resKey);
-                    return (
-                      <option key={resKey} value={resKey} className="bg-[#162456] text-white">
-                        {RESOLUTION_LABELS[resKey]}
-                        {!detected ? ' (Upscale/Nearest)' : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-200" />
-              </div>
-            </div>
-          </div>
-
-          {/* Primary Action Button: Create Clip */}
-          <div className="pt-2">
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={handleCreateClip}
-              className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-brand-pink px-6 py-4 text-base font-bold text-white shadow-xl shadow-brand-pink/30 transition hover:bg-brand-pinkHover active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-70 sm:text-lg"
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Processing Clip ({progressPercent}%)...</span>
-                </>
-              ) : (
-                <>
-                  <span>
-                    {isAudioFormat
-                      ? `Create Audio Clip (${outputFormat})`
-                      : `Create Clip (${outputFormat} • ${resolution})`}
-                  </span>
-                  <ArrowRight className="h-5 w-5" />
-                </>
-              )}
-            </button>
-          </div>
-        </section>
-
-        {/* Processing Progress & Export Result Card */}
-        {(isProcessing || exportResult) && (
-          <section className="space-y-4 rounded-2xl border border-emerald-400/30 bg-[#192861] p-5 shadow-2xl sm:p-6">
-            {isProcessing && (
-              <div className="space-y-2">
-                <div className="flex justify-between font-mono text-xs text-blue-200">
-                  <span>{progressStage}</span>
-                  <span>{progressPercent}%</span>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#101a42]">
-                  <div
-                    className="h-full bg-gradient-to-r from-brand-purple via-brand-pink to-emerald-400 transition-all duration-150"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {exportResult && !isProcessing && (
-              <>
-                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
-                          exportResult.isFallbackOnly
-                            ? 'border-amber-400/40 bg-amber-500/20 text-amber-200'
-                            : 'border-emerald-500/30 bg-emerald-500/20 text-emerald-300'
-                        }`}
-                      >
-                        {exportResult.isFallbackOnly ? 'CLI Fallback Ready' : 'Ready to Download'}
+            {/* Progress & Export Result Panel */}
+            {(isProcessing || exportResult) && (
+              <section className="space-y-4 rounded-2xl border border-[#ededed]/[0.08] bg-studio-panel p-5">
+                {isProcessing && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-studio-secondary">{progressStage}</span>
+                      <span className="font-mono tabular-nums text-studio-text">
+                        {progressPercent}%
                       </span>
-                      <span className="font-mono text-xs text-blue-200">{exportResult.metaTag}</span>
                     </div>
-                    <h3 className="truncate text-base font-bold text-white sm:text-lg">
-                      {exportResult.filename}
-                    </h3>
-                    <p className="text-xs text-blue-200/80">{exportResult.subNote}</p>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-studio-well">
+                      <div
+                        className="h-full bg-studio-accent transition-transform duration-150 ease-studio"
+                        style={{
+                          transform: `scaleX(${Math.max(0.02, progressPercent / 100)})`,
+                          transformOrigin: 'left',
+                        }}
+                      />
+                    </div>
                   </div>
+                )}
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-                    {exportResult.blobUrl && (
-                      <button
-                        type="button"
-                        onClick={() => triggerDownload(exportResult.blobUrl!, exportResult.filename)}
-                        className="flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-400 active:scale-95"
-                      >
-                        <Download className="h-4 w-4" />
-                        <span>Download Cut File</span>
-                      </button>
-                    )}
+                {exportResult && !isProcessing && (
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span
+                          className={
+                            exportResult.isFallbackOnly
+                              ? 'font-medium text-studio-warning'
+                              : 'font-medium text-studio-positive'
+                          }
+                        >
+                          {exportResult.isFallbackOnly ? 'CLI fallback ready' : 'Clip ready'}
+                        </span>
+                        <span className="font-mono tabular-nums text-studio-muted">
+                          {exportResult.metaTag}
+                        </span>
+                      </div>
+                      <p className="truncate font-mono text-xs text-studio-text">
+                        {exportResult.filename}
+                      </p>
+                      <p className="text-xs leading-5 text-studio-secondary">{exportResult.subNote}</p>
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        copyToClipboard(
-                          buildFfmpegCliCommand(startTime, endTime, outputFormat, resolution),
-                          'ffmpeg-cmd',
-                          'Copied exact millisecond FFmpeg command!'
-                        )
-                      }
-                      className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-xs font-semibold text-white transition hover:bg-white/15 active:scale-95"
-                    >
-                      {copiedId === 'ffmpeg-cmd' ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
+                    <div className="flex flex-wrap gap-2">
+                      {exportResult.blobUrl && (
+                        <button
+                          type="button"
+                          onClick={() => triggerDownload(exportResult.blobUrl!, exportResult.filename)}
+                          className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-studio-text px-3 text-xs font-medium text-studio-bg transition-colors duration-150 ease-studio hover:bg-white active:scale-[0.98]"
+                        >
+                          <Download className="h-4 w-4" strokeWidth={1.5} />
+                          <span>Download clip</span>
+                        </button>
                       )}
-                      <span>Copy FFmpeg CMD</span>
-                    </button>
-                  </div>
-                </div>
-
-                {exportResult.ytDlpCommand && (
-                  <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#101a42] p-3">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-blue-200/80">
-                      <span className="flex items-center gap-1.5">
-                        <Terminal className="h-3.5 w-3.5 text-pink-400" />
-                        One-Click yt-dlp Millisecond Cut Command
-                      </span>
                       <button
                         type="button"
                         onClick={() =>
                           copyToClipboard(
-                            exportResult.ytDlpCommand!,
-                            'ytdlp-cmd',
-                            'Copied yt-dlp millisecond command!'
+                            buildFfmpegCliCommand(startTime, endTime, outputFormat, resolution),
+                            'ffmpeg-cmd',
+                            'Copied FFmpeg command'
                           )
                         }
-                        className="flex items-center gap-1 text-pink-300 hover:text-pink-200"
+                        className="flex h-9 items-center justify-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text transition-colors duration-150 ease-studio hover:bg-[#2b2b2e]"
                       >
-                        {copiedId === 'ytdlp-cmd' ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        {copiedId === 'ffmpeg-cmd' ? (
+                          <Check className="h-4 w-4 text-studio-positive" strokeWidth={1.5} />
                         ) : (
-                          <Copy className="h-3.5 w-3.5" />
+                          <Copy className="h-4 w-4 text-studio-secondary" strokeWidth={1.5} />
                         )}
-                        <span>{copiedId === 'ytdlp-cmd' ? 'Copied' : 'Copy'}</span>
+                        <span>Copy FFmpeg</span>
                       </button>
                     </div>
-                    <pre className="overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] text-emerald-300">
-                      {exportResult.ytDlpCommand}
-                    </pre>
+
+                    {exportResult.ytDlpCommand && (
+                      <div className="space-y-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-well p-3">
+                        <div className="flex items-center justify-between text-xs text-studio-secondary">
+                          <span className="flex items-center gap-2">
+                            <Terminal className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
+                            <span>yt-dlp command</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyToClipboard(
+                                exportResult.ytDlpCommand!,
+                                'ytdlp-cmd',
+                                'Copied yt-dlp command'
+                              )
+                            }
+                            className="flex items-center gap-1 text-xs font-medium text-studio-text hover:text-white"
+                          >
+                            {copiedId === 'ytdlp-cmd' ? (
+                              <Check className="h-3.5 w-3.5 text-studio-positive" strokeWidth={1.5} />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5 text-studio-secondary" strokeWidth={1.5} />
+                            )}
+                            <span>{copiedId === 'ytdlp-cmd' ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        </div>
+                        <pre className="overflow-x-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-4 text-studio-secondary">
+                          {exportResult.ytDlpCommand}
+                        </pre>
+                      </div>
+                    )}
                   </div>
                 )}
-              </>
+              </section>
             )}
-          </section>
-        )}
+          </aside>
+        </div>
       </main>
 
-      {/* Non-blocking Toast Notifications */}
-      <div className="pointer-events-none fixed bottom-5 right-5 z-50 flex flex-col gap-2">
+      {/* Quiet Toast Stack */}
+      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2">
         {toasts.map((t) => {
-          const tone =
+          const borderTone =
             t.type === 'success'
-              ? 'border-emerald-400/50 bg-emerald-900/95 text-emerald-100'
+              ? 'border-studio-positive/40'
               : t.type === 'error'
-              ? 'border-rose-400/50 bg-rose-950/95 text-rose-100'
-              : 'border-blue-400/40 bg-[#1e2f70]/95 text-white';
+              ? 'border-studio-negative/40'
+              : 'border-[#ededed]/[0.12]';
           return (
             <div
               key={t.id}
-              className={`pointer-events-auto max-w-sm rounded-xl border px-4 py-3 text-xs font-medium shadow-xl backdrop-blur-md sm:text-sm ${tone}`}
+              className={`pointer-events-auto max-w-sm rounded-lg border bg-studio-panel px-4 py-2.5 text-xs font-medium text-studio-text ${borderTone}`}
             >
               {t.message}
             </div>
@@ -1870,4 +1859,3 @@ export default function VideoCutterStudio() {
     </div>
   );
 }
-

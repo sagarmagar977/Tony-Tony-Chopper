@@ -1,23 +1,25 @@
 import type { Metadata } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
-const inter = Inter({
+const ibmPlexSans = IBM_Plex_Sans({
   subsets: ['latin'],
-  variable: '--font-inter',
+  weight: ['400', '500', '600'],
+  variable: '--font-ibm-plex-sans',
   display: 'swap',
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
+  weight: ['400', '500', '600'],
   variable: '--font-jetbrains-mono',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title: 'ClipForge Studio — Millisecond YouTube & Local Video Cutter',
+  title: 'ClipForge Studio — Millisecond Video & YouTube Trimmer',
   description:
-    'High-precision YouTube and local video trimmer with MM:SS.mmm accuracy, interactive A/B dual-handle timeline, loop preview, and browser-side FFmpeg.wasm export.',
+    'Frame-exact YouTube and local video trimmer with millisecond A/B timeline scrubbing, loop preview, and in-browser FFmpeg export.',
 };
 
 export default function RootLayout({
@@ -26,9 +28,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="font-sans antialiased">{children}</body>
+    <html lang="en" className={`${ibmPlexSans.variable} ${jetbrainsMono.variable}`}>
+      <body className="bg-studio-bg font-sans text-studio-text antialiased">{children}</body>
     </html>
   );
 }
-
