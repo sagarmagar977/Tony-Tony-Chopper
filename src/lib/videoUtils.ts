@@ -1,9 +1,8 @@
 export type OutputFormat = 'MP4' | 'WEBM' | 'MP3' | 'WAV' | 'GIF';
-export type VideoResolution = '2160p' | '1440p' | '1080p' | '720p' | '480p' | '360p';
+export type VideoResolution = '1080p' | '720p' | '480p' | '360p';
+export type AudioBitrate = '128k' | '256k' | '320k';
 
 export const STANDARD_RESOLUTIONS: readonly VideoResolution[] = [
-  '2160p',
-  '1440p',
   '1080p',
   '720p',
   '480p',
@@ -11,13 +10,17 @@ export const STANDARD_RESOLUTIONS: readonly VideoResolution[] = [
 ] as const;
 
 export const HEIGHT_MAP: Record<VideoResolution, number> = {
-  '2160p': 2160,
-  '1440p': 1440,
   '1080p': 1080,
   '720p': 720,
   '480p': 480,
   '360p': 360,
 };
+
+export const AUDIO_BITRATES: readonly { value: AudioBitrate; label: string }[] = [
+  { value: '128k', label: '128 kbps · Standard' },
+  { value: '256k', label: '256 kbps · High' },
+  { value: '320k', label: '320 kbps · Max' },
+] as const;
 
 /**
  * Extract 11-character YouTube Video ID from watch?v=, youtu.be/, shorts/, embed/, live/, or raw ID.
@@ -131,7 +134,8 @@ export function buildFfmpegCliCommand(
   startSec: number,
   endSec: number,
   format: OutputFormat,
-  quality: VideoResolution
+  quality: VideoResolution,
+  audioBitrate: AudioBitrate = '320k'
 ): string {
   const ss = startSec.toFixed(3);
   const to = endSec.toFixed(3);
@@ -139,7 +143,7 @@ export function buildFfmpegCliCommand(
   const ext = format.toLowerCase();
 
   if (format === 'MP3') {
-    return `ffmpeg -ss ${ss} -to ${to} -i input.mp4 -vn -c:a libmp3lame -b:a 320k cut_${ss}_to_${to}.mp3`;
+    return `ffmpeg -ss ${ss} -to ${to} -i input.mp4 -vn -c:a libmp3lame -b:a ${audioBitrate} cut_${ss}_to_${to}.mp3`;
   }
   if (format === 'WAV') {
     return `ffmpeg -ss ${ss} -to ${to} -i input.mp4 -vn -c:a pcm_s16le cut_${ss}_to_${to}.wav`;

@@ -8,9 +8,12 @@ import {
   ChevronDown,
   Copy,
   Download,
+  Film,
   Link2,
   Loader2,
+  Music,
   Play,
+  Scissors,
   Square,
   Terminal,
   Upload,
@@ -18,6 +21,8 @@ import {
 } from 'lucide-react';
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
 import {
+  AUDIO_BITRATES,
+  AudioBitrate,
   buildFfmpegCliCommand,
   buildYtDlpCutCommand,
   extractYouTubeId,
@@ -97,12 +102,10 @@ interface ExportResult {
   isFallbackOnly: boolean;
 }
 
-const DEFAULT_VIDEO_ID = 'aqz-KE-bpKQ';
+const DEFAULT_VIDEO_ID = '8zqs8cPoBlI';
 const DEFAULT_VIDEO_URL = `https://www.youtube.com/watch?v=${DEFAULT_VIDEO_ID}`;
 
 const RESOLUTION_LABELS: Record<VideoResolution, string> = {
-  '2160p': '2160p · 4K',
-  '1440p': '1440p · 2K',
   '1080p': '1080p · Full HD',
   '720p': '720p · HD',
   '480p': '480p · SD',
@@ -112,7 +115,7 @@ const RESOLUTION_LABELS: Record<VideoResolution, string> = {
 const FORMAT_OPTIONS: { value: OutputFormat; label: string; mime: string; ext: string }[] = [
   { value: 'MP4', label: 'MP4 · H.264 / AAC', mime: 'video/mp4', ext: 'mp4' },
   { value: 'WEBM', label: 'WebM · VP9 / Opus', mime: 'video/webm', ext: 'webm' },
-  { value: 'MP3', label: 'MP3 · 320 kbps audio', mime: 'audio/mpeg', ext: 'mp3' },
+  { value: 'MP3', label: 'MP3 · Audio', mime: 'audio/mpeg', ext: 'mp3' },
   { value: 'WAV', label: 'WAV · Lossless audio', mime: 'audio/wav', ext: 'wav' },
   { value: 'GIF', label: 'GIF · Animated loop', mime: 'image/gif', ext: 'gif' },
 ];
@@ -225,8 +228,12 @@ export default function VideoCutterStudio() {
   const [draggingHandle, setDraggingHandle] = useState<'start' | 'end' | null>(null);
 
   // Export & FFmpeg state
+  const [studioTab, setStudioTab] = useState<'chop' | 'download'>('chop');
   const [outputFormat, setOutputFormat] = useState<OutputFormat>('MP4');
   const [resolution, setResolution] = useState<VideoResolution>('1080p');
+  const [audioBitrate, setAudioBitrate] = useState<AudioBitrate>('320k');
+  const [fullVideoFormat, setFullVideoFormat] = useState<'MP4' | 'WEBM'>('MP4');
+  const [fullAudioFormat, setFullAudioFormat] = useState<'MP3' | 'WAV'>('MP3');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [progressPercent, setProgressPercent] = useState<number>(0);
   const [progressStage, setProgressStage] = useState<string>('');
@@ -447,7 +454,7 @@ export default function VideoCutterStudio() {
         if (!res.ok) {
           setStreamWarning(
             data.error ||
-              'YouTube stream proxy unavailable. Preview remains active; use yt-dlp or upload a local file.'
+            'YouTube stream proxy unavailable. Preview remains active; use yt-dlp or upload a local file.'
           );
           return null;
         }
@@ -474,7 +481,7 @@ export default function VideoCutterStudio() {
         if (data.warning || !data.streamAvailable) {
           setStreamWarning(
             data.warning ||
-              'Direct stream extraction is rate-limited on this IP. Preview is active; copy yt-dlp or upload a local file.'
+            'Direct stream extraction is rate-limited on this IP. Preview is active; copy yt-dlp or upload a local file.'
           );
         }
 
@@ -1023,32 +1030,41 @@ export default function VideoCutterStudio() {
     throw new Error(`FFmpeg load failed (${detail})`);
   };
 
-  const handleCreateClip = async () => {
+  const handleExport = async (job: 'chop' | 'full-video' | 'full-audio') => {
     if (isProcessing) return;
     stopPreviewLoop();
 
-    if (endTime <= startTime) {
+    const isChop = job === 'chop';
+    if (isChop && endTime <= startTime) {
       showToast('End point must be later than start point', 'error');
       return;
     }
 
-    const formatMeta = FORMAT_OPTIONS.find((f) => f.value === outputFormat) || FORMAT_OPTIONS[0];
+    const activeFormat: OutputFormat =
+      job === 'full-video' ? fullVideoFormat : job === 'full-audio' ? fullAudioFormat : outputFormat;
+    const formatMeta = FORMAT_OPTIONS.find((f) => f.value === activeFormat) || FORMAT_OPTIONS[0];
     const startSecStr = startTime.toFixed(3);
     const endSecStr = endTime.toFixed(3);
     const startLabel = formatTimeMs(startTime);
     const endLabel = formatTimeMs(endTime);
-    const clipDurationLabel = formatTimeMs(endTime - startTime);
+    const clipDurationLabel = isChop ? formatTimeMs(endTime - startTime) : formatTimeMs(duration);
     const safeStart = startLabel.replace(/[:.]/g, '-');
     const safeEnd = endLabel.replace(/[:.]/g, '-');
     const baseName = sanitizeFilename(mode === 'local' ? videoTitle : `yt_${videoId}`);
-    const isAudioOnly = outputFormat === 'MP3' || outputFormat === 'WAV';
-    const outputFilename = isAudioOnly
-      ? `${baseName}_${safeStart}_to_${safeEnd}.${formatMeta.ext}`
-      : `${baseName}_${safeStart}_to_${safeEnd}_${resolution}.${formatMeta.ext}`;
+    const isAudioOnly = activeFormat === 'MP3' || activeFormat === 'WAV';
+    const rangeQuery = isChop ? `&start=${startSecStr}&end=${endSecStr}` : '';
+
+    const outputFilename = isChop
+      ? isAudioOnly
+        ? `${baseName}_${safeStart}_to_${safeEnd}${activeFormat === 'MP3' ? `_${audioBitrate}` : ''}.${formatMeta.ext}`
+        : `${baseName}_${safeStart}_to_${safeEnd}_${resolution}.${formatMeta.ext}`
+      : isAudioOnly
+        ? `${baseName}_full${activeFormat === 'MP3' ? `_${audioBitrate}` : ''}.${formatMeta.ext}`
+        : `${baseName}_full_${resolution}.${formatMeta.ext}`;
 
     setIsProcessing(true);
     setProgressPercent(4);
-    setProgressStage('Preparing trim pipeline');
+    setProgressStage(isChop ? 'Preparing trim pipeline' : 'Preparing full download');
 
     const cleanupFiles: string[] = [];
 
@@ -1071,7 +1087,7 @@ export default function VideoCutterStudio() {
       } else if (isAudioOnly) {
         setProgressStage('Streaming YouTube audio track');
         const audioBytes = await fetchStreamWithProgress(
-          `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=audio&start=${startSecStr}&end=${endSecStr}`,
+          `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=audio${rangeQuery}`,
           (r) => setProgressPercent(Math.round(12 + r * 30))
         );
         videoInputName = 'yt_audio_in.m4a';
@@ -1079,11 +1095,11 @@ export default function VideoCutterStudio() {
         cleanupFiles.push(videoInputName);
       } else {
         const useMuxed = muxedResolutions.includes(resolution);
-        if (useMuxed || outputFormat === 'GIF') {
-          const streamType = outputFormat === 'GIF' ? 'video' : 'muxed';
+        if (useMuxed || activeFormat === 'GIF') {
+          const streamType = activeFormat === 'GIF' ? 'video' : 'muxed';
           setProgressStage(`Streaming ${resolution} video track`);
           const vBytes = await fetchStreamWithProgress(
-            `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=${streamType}&quality=${resolution}&start=${startSecStr}&end=${endSecStr}`,
+            `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=${streamType}&quality=${resolution}${rangeQuery}`,
             (r) => setProgressPercent(Math.round(12 + r * 30))
           );
           videoInputName = 'yt_video_in.mp4';
@@ -1099,14 +1115,14 @@ export default function VideoCutterStudio() {
 
           const [vBytes, aBytes] = await Promise.all([
             fetchStreamWithProgress(
-              `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=video&quality=${resolution}&start=${startSecStr}&end=${endSecStr}`,
+              `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=video&quality=${resolution}${rangeQuery}`,
               (r) => {
                 vProg = r;
                 updateCombined();
               }
             ),
             fetchStreamWithProgress(
-              `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=audio&start=${startSecStr}&end=${endSecStr}`,
+              `/api/youtube/stream?id=${encodeURIComponent(videoId)}&type=audio${rangeQuery}`,
               (r) => {
                 aProg = r;
                 updateCombined();
@@ -1126,8 +1142,9 @@ export default function VideoCutterStudio() {
       const outName = `output_clip.${formatMeta.ext}`;
       cleanupFiles.push(outName);
 
-      const inputArgs: string[] = audioInputName
-        ? [
+      const inputArgs: string[] = isChop
+        ? audioInputName
+          ? [
             '-ss',
             startSecStr,
             '-to',
@@ -1145,14 +1162,17 @@ export default function VideoCutterStudio() {
             '-map',
             '1:a:0?',
           ]
-        : ['-ss', startSecStr, '-to', endSecStr, '-i', videoInputName];
+          : ['-ss', startSecStr, '-to', endSecStr, '-i', videoInputName]
+        : audioInputName
+          ? ['-i', videoInputName, '-i', audioInputName, '-map', '0:v:0', '-map', '1:a:0?']
+          : ['-i', videoInputName];
 
       let encodeArgs: string[] = [];
-      if (outputFormat === 'MP3') {
-        encodeArgs = ['-vn', '-c:a', 'libmp3lame', '-b:a', '320k', outName];
-      } else if (outputFormat === 'WAV') {
+      if (activeFormat === 'MP3') {
+        encodeArgs = ['-vn', '-c:a', 'libmp3lame', '-b:a', audioBitrate, outName];
+      } else if (activeFormat === 'WAV') {
         encodeArgs = ['-vn', '-c:a', 'pcm_s16le', outName];
-      } else if (outputFormat === 'GIF') {
+      } else if (activeFormat === 'GIF') {
         const gifH = Math.min(480, targetH);
         encodeArgs = [
           '-vf',
@@ -1161,7 +1181,7 @@ export default function VideoCutterStudio() {
           '0',
           outName,
         ];
-      } else if (outputFormat === 'WEBM') {
+      } else if (activeFormat === 'WEBM') {
         encodeArgs = [
           '-vf',
           `scale=-2:'min(${targetH},ih)'`,
@@ -1179,6 +1199,9 @@ export default function VideoCutterStudio() {
           'libopus',
           outName,
         ];
+      } else if (!isChop) {
+        // Full MP4 download: lossless stream-copy muxing (< 1s, zero re-encode quality loss)
+        encodeArgs = ['-c', 'copy', '-movflags', '+faststart', outName];
       } else {
         encodeArgs = [
           '-vf',
@@ -1201,7 +1224,13 @@ export default function VideoCutterStudio() {
         ];
       }
 
-      setProgressStage(`Encoding ${outputFormat} (${startLabel} → ${endLabel})`);
+      setProgressStage(
+        !isChop && activeFormat === 'MP4'
+          ? `Muxing lossless ${resolution} MP4`
+          : isChop
+            ? `Encoding ${activeFormat} (${startLabel} → ${endLabel})`
+            : `Encoding full ${activeFormat}${activeFormat === 'MP3' ? ` (${audioBitrate})` : ''}`
+      );
       setProgressPercent(46);
 
       const exitCode = await ffmpeg.exec([...inputArgs, ...encodeArgs]);
@@ -1224,12 +1253,22 @@ export default function VideoCutterStudio() {
           filename: outputFilename,
           blobUrl: nextBlobUrl,
           metaTag: isAudioOnly
-            ? `${outputFormat} · ${clipDurationLabel} · ${(blob.size / (1024 * 1024)).toFixed(2)} MB`
-            : `${resolution} · ${outputFormat} · ${clipDurationLabel} · ${(blob.size / (1024 * 1024)).toFixed(2)} MB`,
-          subNote: `Rendered ${startLabel} to ${endLabel} in browser`,
+            ? `${activeFormat}${activeFormat === 'MP3' ? ` ${audioBitrate}` : ''} · ${clipDurationLabel} · ${(blob.size / (1024 * 1024)).toFixed(2)} MB`
+            : `${resolution} · ${activeFormat} · ${clipDurationLabel} · ${(blob.size / (1024 * 1024)).toFixed(2)} MB`,
+          subNote: isChop
+            ? `Rendered ${startLabel} to ${endLabel} in browser`
+            : activeFormat === 'MP4'
+              ? 'Lossless full video muxed in browser'
+              : 'Full track encoded in browser',
           ytDlpCommand:
             mode === 'youtube'
-              ? buildYtDlpCutCommand(videoId, resolution, outputFormat, startTime, endTime)
+              ? buildYtDlpCutCommand(
+                  videoId,
+                  resolution,
+                  activeFormat,
+                  isChop ? startTime : undefined,
+                  isChop ? endTime : undefined
+                )
               : undefined,
           isFallbackOnly: false,
         };
@@ -1246,7 +1285,13 @@ export default function VideoCutterStudio() {
       if (mode === 'youtube') {
         const ytDlpCmd =
           errorObj.ytDlpCommand ||
-          buildYtDlpCutCommand(videoId, resolution, outputFormat, startTime, endTime);
+          buildYtDlpCutCommand(
+            videoId,
+            resolution,
+            activeFormat,
+            isChop ? startTime : undefined,
+            isChop ? endTime : undefined
+          );
 
         setStreamWarning(message);
         setExportResult((prev) => {
@@ -1254,7 +1299,7 @@ export default function VideoCutterStudio() {
           return {
             filename: outputFilename,
             blobUrl: null,
-            metaTag: `${isAudioOnly ? outputFormat : `${resolution} · ${outputFormat}`} · ${clipDurationLabel}`,
+            metaTag: `${isAudioOnly ? activeFormat : `${resolution} · ${activeFormat}`} · ${clipDurationLabel}`,
             subNote:
               'YouTube blocked server stream proxying on this IP. Run the yt-dlp command below or upload a local video file.',
             ytDlpCommand: ytDlpCmd,
@@ -1291,27 +1336,30 @@ export default function VideoCutterStudio() {
 
   const embedSrc = origin
     ? `https://www.youtube-nocookie.com/embed/${videoId}?enablejsapi=1&origin=${encodeURIComponent(
-        origin
-      )}&rel=0&modestbranding=1&playsinline=1`
+      origin
+    )}&rel=0&modestbranding=1&playsinline=1`
     : '';
 
   return (
     <div className="flex min-h-screen flex-col bg-studio-bg text-studio-text selection:bg-studio-accent selection:text-white lg:h-screen lg:overflow-hidden">
-      {/* Top Studio Bar (48px height) */}
+      {/* Top Studio Bar (56px height) */}
       <header className="sticky top-0 z-40 shrink-0 border-b border-[#ededed]/[0.08] bg-studio-well/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-4 px-4">
-          {/* Product Brand Mark */}
-          <div className="flex shrink-0 items-center gap-2.5">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-4">
+          {/* TubeChop-style Product Brand Mark */}
+          <div className="flex shrink-0 items-center gap-3">
             <img
               src="/chopper-logo.jpg"
               alt="Tony-Tony-Chopper"
-              width={28}
-              height={28}
-              className="h-7 w-7 rounded-md border border-[#ededed]/[0.12] object-cover"
+              width={36}
+              height={36}
+              className="h-9 w-9 rounded-lg border border-[#ededed]/[0.14] object-cover"
             />
-            <span className="text-sm font-semibold tracking-tight text-studio-text">
-              Tony-Tony-Chopper
-            </span>
+            <div className="flex items-center gap-1.5 text-base font-semibold tracking-tight sm:text-lg">
+              <span className="rounded-md bg-studio-accent px-2 py-0.5 leading-tight text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
+                Tony-Tony
+              </span>
+              <span className="leading-tight text-studio-text">Chopper</span>
+            </div>
           </div>
 
           {/* Integrated YouTube URL Bar */}
@@ -1354,9 +1402,8 @@ export default function VideoCutterStudio() {
                   aria-hidden="true"
                   className="pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-md bg-studio-raised shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
                   style={{
-                    transform: `translateX(${
-                      QUICK_PRESETS.findIndex((p) => p.format === outputFormat) * 100
-                    }%)`,
+                    transform: `translateX(${QUICK_PRESETS.findIndex((p) => p.format === outputFormat) * 100
+                      }%)`,
                     transition: 'transform 200ms var(--ease-in-out)',
                   }}
                 />
@@ -1371,9 +1418,8 @@ export default function VideoCutterStudio() {
                       setOutputFormat(preset.format);
                       showToast(`Format set to ${preset.label}`, 'info');
                     }}
-                    className={`relative z-10 h-7 w-12 rounded-md font-mono text-xs transition-colors duration-150 ease-studio active:scale-[0.97] ${
-                      active ? 'font-medium text-studio-text' : 'text-studio-muted hover:text-studio-secondary'
-                    }`}
+                    className={`relative z-10 h-7 w-12 rounded-md font-mono text-xs transition-colors duration-150 ease-studio active:scale-[0.97] ${active ? 'font-medium text-studio-text' : 'text-studio-muted hover:text-studio-secondary'
+                      }`}
                   >
                     {preset.label}
                   </button>
@@ -1548,11 +1594,10 @@ export default function VideoCutterStudio() {
                     type="button"
                     onClick={togglePreviewLoop}
                     title="Toggle loop preview (Space)"
-                    className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-[transform,background-color,border-color] duration-150 ease-studio active:scale-[0.97] ${
-                      isPreviewLooping
+                    className={`flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-[transform,background-color,border-color] duration-150 ease-studio active:scale-[0.97] ${isPreviewLooping
                         ? 'border-studio-accent/60 bg-studio-accent text-white'
                         : 'border-[#ededed]/[0.08] bg-studio-raised text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:bg-[#2b2b2e]'
-                    }`}
+                      }`}
                   >
                     {isPreviewLooping ? (
                       <Square className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -1561,11 +1606,10 @@ export default function VideoCutterStudio() {
                     )}
                     <span>{isPreviewLooping ? 'Stop loop' : 'Preview loop'}</span>
                     <kbd
-                      className={`hidden rounded px-1 py-0.5 font-mono text-[10px] sm:inline ${
-                        isPreviewLooping
+                      className={`hidden rounded px-1 py-0.5 font-mono text-[10px] sm:inline ${isPreviewLooping
                           ? 'bg-black/20 text-white/90'
                           : 'border border-[#ededed]/[0.1] bg-studio-well text-studio-muted'
-                      }`}
+                        }`}
                     >
                       Space
                     </kbd>
@@ -1680,9 +1724,8 @@ export default function VideoCutterStudio() {
                       }
                     }}
                     style={{ left: `${startPct}%` }}
-                    className={`timeline-handle absolute bottom-0.5 top-0.5 z-20 -ml-2 flex w-4 cursor-ew-resize items-center justify-center rounded-md bg-studio-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-text ${
-                      draggingHandle === 'start' ? 'active' : ''
-                    }`}
+                    className={`timeline-handle absolute bottom-0.5 top-0.5 z-20 -ml-2 flex w-4 cursor-ew-resize items-center justify-center rounded-md bg-studio-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-text ${draggingHandle === 'start' ? 'active' : ''
+                      }`}
                   >
                     <div className="h-3.5 w-0.5 rounded-full bg-studio-well/80" />
                   </div>
@@ -1709,9 +1752,8 @@ export default function VideoCutterStudio() {
                       }
                     }}
                     style={{ left: `${endPct}%` }}
-                    className={`timeline-handle absolute bottom-0.5 top-0.5 z-20 -ml-2 flex w-4 cursor-ew-resize items-center justify-center rounded-md bg-studio-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-text ${
-                      draggingHandle === 'end' ? 'active' : ''
-                    }`}
+                    className={`timeline-handle absolute bottom-0.5 top-0.5 z-20 -ml-2 flex w-4 cursor-ew-resize items-center justify-center rounded-md bg-studio-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-studio-text ${draggingHandle === 'end' ? 'active' : ''
+                      }`}
                   >
                     <div className="h-3.5 w-0.5 rounded-full bg-studio-well/80" />
                   </div>
@@ -1741,217 +1783,461 @@ export default function VideoCutterStudio() {
             </section>
           </div>
 
-          {/* Right 4 Columns: Compact Single-Screen Trim & Export Inspector Rail */}
+          {/* Right 4 Columns: 2-Tab Inspector Rail (Chop A→B | Full Download) */}
           <aside className="flex flex-col gap-3 lg:col-span-4 lg:min-h-0 lg:overflow-y-auto">
-            {/* Precision Timecode Panel */}
-            <section className="space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-medium text-studio-text">Trim boundaries</h2>
-                <span className="font-mono text-[11px] tabular-nums text-studio-muted">
-                  MM:SS.mmm
-                </span>
-              </div>
+            {/* Sliding 2-Tab Mode Switch */}
+            <div
+              role="tablist"
+              aria-label="Workspace mode"
+              className="relative grid shrink-0 grid-cols-2 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-1"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-lg bg-studio-raised shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]"
+                style={{
+                  transform: `translateX(${studioTab === 'download' ? '100%' : '0%'})`,
+                  transition: 'transform 200ms var(--ease-in-out)',
+                }}
+              />
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioTab === 'chop'}
+                onClick={() => setStudioTab('chop')}
+                className={`relative z-10 flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors duration-150 ease-studio ${
+                  studioTab === 'chop'
+                    ? 'text-studio-text'
+                    : 'text-studio-muted hover:text-studio-secondary'
+                }`}
+              >
+                <Scissors className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Chop A→B</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioTab === 'download'}
+                onClick={() => setStudioTab('download')}
+                className={`relative z-10 flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors duration-150 ease-studio ${
+                  studioTab === 'download'
+                    ? 'text-studio-text'
+                    : 'text-studio-muted hover:text-studio-secondary'
+                }`}
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Full Download</span>
+              </button>
+            </div>
 
-              {/* Point A Control */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="startTimeInput"
-                    className="flex items-center gap-2 text-xs text-studio-secondary"
-                  >
-                    <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
-                      A
-                    </kbd>
-                    <span>Start point</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => handleSetCurrent('start')}
-                    title="Set start point to current playhead (I)"
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text active:scale-[0.97]"
-                  >
-                    <span>Set current</span>
-                    <kbd className="rounded border border-[#ededed]/[0.1] bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
-                      I
-                    </kbd>
-                  </button>
-                </div>
+            {studioTab === 'chop' ? (
+              <>
+                {/* Precision Timecode Panel */}
+                <section className="space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-medium text-studio-text">Trim boundaries</h2>
+                    <span className="font-mono text-[11px] tabular-nums text-studio-muted">
+                      MM:SS.mmm
+                    </span>
+                  </div>
 
-                <input
-                  id="startTimeInput"
-                  type="text"
-                  value={startInputText}
-                  onChange={(e) => handleStartInputChange(e.target.value)}
-                  onBlur={commitStartInput}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitStartInput();
-                  }}
-                  placeholder="00:00.000"
-                  className={`h-9 w-full rounded-lg border bg-studio-raised px-3 font-mono text-sm tabular-nums text-studio-text transition-colors duration-150 ease-studio focus:outline-none ${
-                    startInputError
-                      ? 'border-studio-negative'
-                      : 'border-[#ededed]/[0.08] focus:border-[#ededed]/25'
-                  }`}
-                />
+                  {/* Point A Control */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="startTimeInput"
+                        className="flex items-center gap-2 text-xs text-studio-secondary"
+                      >
+                        <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
+                          A
+                        </kbd>
+                        <span>Start point</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleSetCurrent('start')}
+                        title="Set start point to current playhead (I)"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text active:scale-[0.97]"
+                      >
+                        <span>Set current</span>
+                        <kbd className="rounded border border-[#ededed]/[0.1] bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
+                          I
+                        </kbd>
+                      </button>
+                    </div>
 
-                <div className="grid grid-cols-4 gap-1.5">
-                  {([-0.1, -0.01, 0.01, 0.1] as const).map((delta) => (
-                    <button
-                      key={delta}
-                      type="button"
-                      onClick={() => nudgeTime('start', delta)}
-                      className="h-6 rounded-md border border-[#ededed]/[0.08] bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
-                    >
-                      {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                    <input
+                      id="startTimeInput"
+                      type="text"
+                      value={startInputText}
+                      onChange={(e) => handleStartInputChange(e.target.value)}
+                      onBlur={commitStartInput}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitStartInput();
+                      }}
+                      placeholder="00:00.000"
+                      className={`h-9 w-full rounded-lg border bg-studio-raised px-3 font-mono text-sm tabular-nums text-studio-text transition-colors duration-150 ease-studio focus:outline-none ${
+                        startInputError
+                          ? 'border-studio-negative'
+                          : 'border-[#ededed]/[0.08] focus:border-[#ededed]/25'
+                      }`}
+                    />
 
-              <div className="border-t border-[#ededed]/[0.08]" />
-
-              {/* Point B Control */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="endTimeInput"
-                    className="flex items-center gap-2 text-xs text-studio-secondary"
-                  >
-                    <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
-                      B
-                    </kbd>
-                    <span>End point</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => handleSetCurrent('end')}
-                    title="Set end point to current playhead (O)"
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text active:scale-[0.97]"
-                  >
-                    <span>Set current</span>
-                    <kbd className="rounded border border-[#ededed]/[0.1] bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
-                      O
-                    </kbd>
-                  </button>
-                </div>
-
-                <input
-                  id="endTimeInput"
-                  type="text"
-                  value={endInputText}
-                  onChange={(e) => handleEndInputChange(e.target.value)}
-                  onBlur={commitEndInput}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitEndInput();
-                  }}
-                  placeholder="00:00.000"
-                  className={`h-9 w-full rounded-lg border bg-studio-raised px-3 font-mono text-sm tabular-nums text-studio-text transition-colors duration-150 ease-studio focus:outline-none ${
-                    endInputError
-                      ? 'border-studio-negative'
-                      : 'border-[#ededed]/[0.08] focus:border-[#ededed]/25'
-                  }`}
-                />
-
-                <div className="grid grid-cols-4 gap-1.5">
-                  {([-0.1, -0.01, 0.01, 0.1] as const).map((delta) => (
-                    <button
-                      key={delta}
-                      type="button"
-                      onClick={() => nudgeTime('end', delta)}
-                      className="h-6 rounded-md border border-[#ededed]/[0.08] bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
-                    >
-                      {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </section>
-
-            {/* Export Settings Panel (2-column compact selectors so CTA fits above fold) */}
-            <section className="space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
-              <h2 className="text-xs font-medium text-studio-text">Export settings</h2>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label htmlFor="outputFormatSelect" className="block text-xs text-studio-secondary">
-                    Format
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="outputFormatSelect"
-                      value={outputFormat}
-                      onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
-                      className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
-                    >
-                      {FORMAT_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value} className="bg-studio-panel text-studio-text">
-                          {opt.label}
-                        </option>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {([-0.1, -0.01, 0.01, 0.1] as const).map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          onClick={() => nudgeTime('start', delta)}
+                          className="h-6 rounded-md border border-[#ededed]/[0.08] bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
+                        >
+                          {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
+                        </button>
                       ))}
-                    </select>
-                    <ChevronDown
-                      className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
-                      strokeWidth={1.5}
-                    />
+                    </div>
                   </div>
-                </div>
 
-                <div className="space-y-1">
-                  <label htmlFor="videoQualitySelect" className="block text-xs text-studio-secondary">
-                    Resolution
-                  </label>
-                  <div className="relative">
-                    <select
-                      id="videoQualitySelect"
-                      value={resolution}
-                      disabled={isAudioFormat}
-                      onChange={(e) => setResolution(e.target.value as VideoResolution)}
-                      className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                  <div className="border-t border-[#ededed]/[0.08]" />
+
+                  {/* Point B Control */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="endTimeInput"
+                        className="flex items-center gap-2 text-xs text-studio-secondary"
+                      >
+                        <kbd className="rounded border border-[#ededed]/[0.12] bg-studio-raised px-1.5 py-0.5 font-mono text-[11px] text-studio-text">
+                          B
+                        </kbd>
+                        <span>End point</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleSetCurrent('end')}
+                        title="Set end point to current playhead (O)"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-studio-secondary transition-colors duration-150 ease-studio hover:text-studio-text active:scale-[0.97]"
+                      >
+                        <span>Set current</span>
+                        <kbd className="rounded border border-[#ededed]/[0.1] bg-studio-well px-1 py-0.5 font-mono text-[10px] text-studio-muted">
+                          O
+                        </kbd>
+                      </button>
+                    </div>
+
+                    <input
+                      id="endTimeInput"
+                      type="text"
+                      value={endInputText}
+                      onChange={(e) => handleEndInputChange(e.target.value)}
+                      onBlur={commitEndInput}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitEndInput();
+                      }}
+                      placeholder="00:00.000"
+                      className={`h-9 w-full rounded-lg border bg-studio-raised px-3 font-mono text-sm tabular-nums text-studio-text transition-colors duration-150 ease-studio focus:outline-none ${
+                        endInputError
+                          ? 'border-studio-negative'
+                          : 'border-[#ededed]/[0.08] focus:border-[#ededed]/25'
+                      }`}
+                    />
+
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {([-0.1, -0.01, 0.01, 0.1] as const).map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          onClick={() => nudgeTime('end', delta)}
+                          className="h-6 rounded-md border border-[#ededed]/[0.08] bg-studio-well font-mono text-[11px] tabular-nums text-studio-secondary transition-colors duration-150 ease-studio hover:bg-studio-raised hover:text-studio-text active:scale-[0.97]"
+                        >
+                          {delta > 0 ? `+${Math.round(delta * 1000)}ms` : `${Math.round(delta * 1000)}ms`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                {/* Chop Export Settings Panel */}
+                <section className="space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+                  <h2 className="text-xs font-medium text-studio-text">Clip export</h2>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label htmlFor="outputFormatSelect" className="block text-xs text-studio-secondary">
+                        Format
+                      </label>
+                      <div className="relative">
+                        <select
+                          id="outputFormatSelect"
+                          value={outputFormat}
+                          onChange={(e) => setOutputFormat(e.target.value as OutputFormat)}
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                        >
+                          {FORMAT_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value} className="bg-studio-panel text-studio-text">
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                          strokeWidth={1.5}
+                        />
+                      </div>
+                    </div>
+
+                    {outputFormat === 'MP3' ? (
+                      <div className="space-y-1">
+                        <label htmlFor="chopBitrateSelect" className="block text-xs text-studio-secondary">
+                          Bitrate
+                        </label>
+                        <div className="relative">
+                          <select
+                            id="chopBitrateSelect"
+                            value={audioBitrate}
+                            onChange={(e) => setAudioBitrate(e.target.value as AudioBitrate)}
+                            className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                          >
+                            {AUDIO_BITRATES.map((b) => (
+                              <option key={b.value} value={b.value} className="bg-studio-panel text-studio-text">
+                                {b.label}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                            strokeWidth={1.5}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <label htmlFor="videoQualitySelect" className="block text-xs text-studio-secondary">
+                          Resolution
+                        </label>
+                        <div className="relative">
+                          <select
+                            id="videoQualitySelect"
+                            value={resolution}
+                            disabled={isAudioFormat}
+                            onChange={(e) => setResolution(e.target.value as VideoResolution)}
+                            className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                          >
+                            {STANDARD_RESOLUTIONS.map((resKey) => {
+                              const detected = mode === 'local' || availableResolutions.includes(resKey);
+                              return (
+                                <option key={resKey} value={resKey} className="bg-studio-panel text-studio-text">
+                                  {RESOLUTION_LABELS[resKey]}
+                                  {!detected ? ' · Nearest' : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <ChevronDown
+                            className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                            strokeWidth={1.5}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Primary Action */}
+                  <div className="pt-0.5">
+                    <button
+                      type="button"
+                      disabled={isProcessing}
+                      onClick={() => handleExport('chop')}
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-studio-text px-4 text-sm font-medium text-studio-bg transition-[transform,background-color] duration-150 ease-studio hover:bg-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      {STANDARD_RESOLUTIONS.map((resKey) => {
-                        const detected = mode === 'local' || availableResolutions.includes(resKey);
-                        return (
-                          <option key={resKey} value={resKey} className="bg-studio-panel text-studio-text">
-                            {RESOLUTION_LABELS[resKey]}
-                            {!detected ? ' · Nearest' : ''}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    <ChevronDown
-                      className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
-                      strokeWidth={1.5}
-                    />
+                      {isProcessing ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+                          <span className="font-mono tabular-nums">Rendering {progressPercent}%</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>
+                            {outputFormat === 'MP3'
+                              ? `Create MP3 · ${audioBitrate}`
+                              : isAudioFormat
+                                ? `Create ${outputFormat} clip`
+                                : `Create ${outputFormat} · ${resolution}`}
+                          </span>
+                          <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
+                        </>
+                      )}
+                    </button>
                   </div>
-                </div>
-              </div>
+                </section>
+              </>
+            ) : (
+              <>
+                {/* Full Video Download Card (max 1080p, lossless -c copy MP4 muxing) */}
+                <section className="studio-panel-enter space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="flex items-center gap-2 text-xs font-medium text-studio-text">
+                      <Film className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
+                      <span>Full video download</span>
+                    </h2>
+                    <span className="font-mono text-[11px] tabular-nums text-studio-muted">
+                      Max 1080p
+                    </span>
+                  </div>
 
-              {/* Primary Action */}
-              <div className="pt-0.5">
-                <button
-                  type="button"
-                  disabled={isProcessing}
-                  onClick={handleCreateClip}
-                  className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-studio-text px-4 text-sm font-medium text-studio-bg transition-colors duration-150 ease-studio hover:bg-white active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {isProcessing ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
-                      <span className="font-mono tabular-nums">Rendering {progressPercent}%</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>
-                        {isAudioFormat
-                          ? `Create ${outputFormat} clip`
-                          : `Create ${outputFormat} · ${resolution}`}
-                      </span>
-                      <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
-                    </>
-                  )}
-                </button>
-              </div>
-            </section>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label htmlFor="fullVideoResSelect" className="block text-xs text-studio-secondary">
+                        Resolution
+                      </label>
+                      <div className="relative">
+                        <select
+                          id="fullVideoResSelect"
+                          value={resolution}
+                          onChange={(e) => setResolution(e.target.value as VideoResolution)}
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                        >
+                          {STANDARD_RESOLUTIONS.map((resKey) => {
+                            const detected = mode === 'local' || availableResolutions.includes(resKey);
+                            return (
+                              <option key={resKey} value={resKey} className="bg-studio-panel text-studio-text">
+                                {RESOLUTION_LABELS[resKey]}
+                                {!detected ? ' · Nearest' : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                          strokeWidth={1.5}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="fullVideoFmtSelect" className="block text-xs text-studio-secondary">
+                        Container
+                      </label>
+                      <div className="relative">
+                        <select
+                          id="fullVideoFmtSelect"
+                          value={fullVideoFormat}
+                          onChange={(e) => setFullVideoFormat(e.target.value as 'MP4' | 'WEBM')}
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                        >
+                          <option value="MP4" className="bg-studio-panel text-studio-text">
+                            MP4 · Fast lossless
+                          </option>
+                          <option value="WEBM" className="bg-studio-panel text-studio-text">
+                            WebM · VP9
+                          </option>
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                          strokeWidth={1.5}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => handleExport('full-video')}
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-studio-text px-4 text-sm font-medium text-studio-bg transition-[transform,background-color] duration-150 ease-studio hover:bg-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isProcessing ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+                        <span className="font-mono tabular-nums">Processing {progressPercent}%</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-4 w-4" strokeWidth={1.5} />
+                        <span>Download {fullVideoFormat} · {resolution}</span>
+                      </>
+                    )}
+                  </button>
+                </section>
+
+                {/* Full Audio Download Card (MP3 128/256/320 kbps or WAV) */}
+                <section className="studio-panel-enter space-y-3 rounded-xl border border-[#ededed]/[0.08] bg-studio-panel p-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="flex items-center gap-2 text-xs font-medium text-studio-text">
+                      <Music className="h-4 w-4 text-studio-muted" strokeWidth={1.5} />
+                      <span>Full audio download</span>
+                    </h2>
+                    <span className="font-mono text-[11px] tabular-nums text-studio-muted">
+                      {formatTimeMs(duration)}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label htmlFor="fullAudioFmtSelect" className="block text-xs text-studio-secondary">
+                        Format
+                      </label>
+                      <div className="relative">
+                        <select
+                          id="fullAudioFmtSelect"
+                          value={fullAudioFormat}
+                          onChange={(e) => setFullAudioFormat(e.target.value as 'MP3' | 'WAV')}
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none"
+                        >
+                          <option value="MP3" className="bg-studio-panel text-studio-text">
+                            MP3 · Audio
+                          </option>
+                          <option value="WAV" className="bg-studio-panel text-studio-text">
+                            WAV · Lossless
+                          </option>
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                          strokeWidth={1.5}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="fullAudioBitrateSelect" className="block text-xs text-studio-secondary">
+                        Bitrate
+                      </label>
+                      <div className="relative">
+                        <select
+                          id="fullAudioBitrateSelect"
+                          value={audioBitrate}
+                          disabled={fullAudioFormat === 'WAV'}
+                          onChange={(e) => setAudioBitrate(e.target.value as AudioBitrate)}
+                          className="h-9 w-full cursor-pointer appearance-none rounded-lg border border-[#ededed]/[0.08] bg-studio-raised pl-2.5 pr-7 text-xs text-studio-text transition-colors duration-150 ease-studio focus:border-[#ededed]/25 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {AUDIO_BITRATES.map((b) => (
+                            <option key={b.value} value={b.value} className="bg-studio-panel text-studio-text">
+                              {b.label}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-studio-muted"
+                          strokeWidth={1.5}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isProcessing}
+                    onClick={() => handleExport('full-audio')}
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#ededed]/[0.12] bg-studio-raised px-4 text-sm font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-[transform,background-color] duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <Download className="h-4 w-4 text-studio-secondary" strokeWidth={1.5} />
+                    <span>
+                      {fullAudioFormat === 'MP3'
+                        ? `Download MP3 · ${audioBitrate}`
+                        : 'Download WAV · Lossless'}
+                    </span>
+                  </button>
+                </section>
+              </>
+            )}
 
             {/* Progress & Export Result Panel */}
             {(isProcessing || exportResult) && (
@@ -2014,7 +2300,7 @@ export default function VideoCutterStudio() {
                         type="button"
                         onClick={() =>
                           copyToClipboard(
-                            buildFfmpegCliCommand(startTime, endTime, outputFormat, resolution),
+                            buildFfmpegCliCommand(startTime, endTime, outputFormat, resolution, audioBitrate),
                             'ffmpeg-cmd',
                             'Copied FFmpeg command'
                           )
@@ -2076,8 +2362,8 @@ export default function VideoCutterStudio() {
             t.type === 'success'
               ? 'border-studio-positive/40'
               : t.type === 'error'
-              ? 'border-studio-negative/40'
-              : 'border-[#ededed]/[0.12]';
+                ? 'border-studio-negative/40'
+                : 'border-[#ededed]/[0.12]';
           return (
             <button
               key={t.id}

@@ -617,7 +617,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const targetHeight = HEIGHT_MAP[qualityParam] || 1080;
+  const targetHeight = Math.min(1080, HEIGHT_MAP[qualityParam] || 1080);
 
   // 1. Prefer RapidAPI YouTube Media Downloader when RAPIDAPI_KEY is configured (works on Vercel & localhost)
   const rapidRes = await tryRapidApiStream(videoId, typeParam, targetHeight, request.signal);
