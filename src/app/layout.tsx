@@ -21,9 +21,7 @@ export const metadata: Metadata = {
   description:
     'Frame-exact YouTube and local video trimmer with millisecond A/B timeline scrubbing, loop preview, and full video/audio downloads.',
   icons: {
-    icon: [
-      { url: '/chopper-logo.png', type: 'image/png', sizes: '393x393' },
-    ],
+    icon: [{ url: '/chopper-logo.png', type: 'image/png', sizes: '393x393' }],
     shortcut: '/chopper-logo.png',
     apple: '/chopper-logo.png',
   },
@@ -35,19 +33,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      data-theme="dark"
-      suppressHydrationWarning
-      className={`${ibmPlexSans.variable} ${jetbrainsMono.variable}`}
-    >
-      <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('ttc-theme');if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;}}catch(e){}})();`,
-          }}
-        />
-      </head>
+    <html lang="en" className={`${ibmPlexSans.variable} ${jetbrainsMono.variable}`}>
       <body className="bg-studio-bg font-sans text-studio-text antialiased">{children}</body>
     </html>
   );

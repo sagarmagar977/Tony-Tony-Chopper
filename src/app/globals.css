@@ -6,83 +6,20 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --studio-ease: var(--ease-out);
-
-  /* Dark Graphite Ramp (unslop tokens) */
-  --studio-well: #0f0f10;
-  --studio-bg: #141415;
-  --studio-panel: #19191b;
-  --studio-raised: #232325;
-  --studio-raised-hover: #2b2b2e;
-  --studio-border: rgba(237, 237, 237, 0.08);
-  --studio-border-strong: rgba(237, 237, 237, 0.14);
-  --studio-text: #ededed;
-  --studio-secondary: #a1a1a6;
-  --studio-muted: #85858b;
-  --studio-accent: #e5533d;
-  --studio-accent-hover: #f06550;
-  --studio-accent-soft: rgba(229, 83, 61, 0.16);
-  --studio-positive: #4cc38a;
-  --studio-negative: #e5484d;
-  --studio-warning: #d99b38;
-  --studio-cta-bg: #ededed;
-  --studio-cta-text: #141415;
-  --studio-cta-hover: #ffffff;
-  --studio-slider-track: rgba(237, 237, 237, 0.14);
-  --studio-tick-major: rgba(237, 237, 237, 0.25);
-  --studio-tick-minor: rgba(237, 237, 237, 0.1);
-  --studio-card-shadow: none;
-  --studio-btn-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-html[data-theme='light'] {
-  /* Light Graphite Ramp (unslop tokens) */
-  --studio-well: #eceef1;
-  --studio-bg: #fafafa;
-  --studio-panel: #ffffff;
-  --studio-raised: #f4f4f5;
-  --studio-raised-hover: #e7e7eb;
-  --studio-border: rgba(23, 23, 23, 0.09);
-  --studio-border-strong: rgba(23, 23, 23, 0.16);
-  --studio-text: #171717;
-  --studio-secondary: #525252;
-  --studio-muted: #737373;
-  --studio-accent: #d44530;
-  --studio-accent-hover: #be3926;
-  --studio-accent-soft: rgba(212, 69, 48, 0.14);
-  --studio-positive: #16a34a;
-  --studio-negative: #dc2626;
-  --studio-warning: #b45309;
-  --studio-cta-bg: #171717;
-  --studio-cta-text: #ffffff;
-  --studio-cta-hover: #2c2c2e;
-  --studio-slider-track: rgba(23, 23, 23, 0.16);
-  --studio-tick-major: rgba(23, 23, 23, 0.28);
-  --studio-tick-minor: rgba(23, 23, 23, 0.12);
-  --studio-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --studio-btn-highlight: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 body {
-  background-color: var(--studio-bg);
-  color: var(--studio-text);
+  background-color: #141415;
+  color: #ededed;
   min-height: 100vh;
   overflow-x: hidden;
-  transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
-}
-
-.studio-card {
-  box-shadow: var(--studio-card-shadow);
-}
-
-.studio-raised-btn {
-  box-shadow: var(--studio-btn-highlight);
 }
 
 /* Precision Zoom Slider */
 input[type='range'].zoom-slider {
   -webkit-appearance: none;
   appearance: none;
-  background: var(--studio-slider-track);
+  background: rgba(237, 237, 237, 0.14);
   height: 4px;
   border-radius: 999px;
   outline: none;
@@ -94,8 +31,8 @@ input[type='range'].zoom-slider::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  background: var(--studio-text);
-  border: 2px solid var(--studio-bg);
+  background: #ededed;
+  border: 2px solid #141415;
   cursor: pointer;
   transition: transform 150ms var(--ease-out);
 }
@@ -114,8 +51,8 @@ input[type='range'].zoom-slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  background: var(--studio-text);
-  border: 2px solid var(--studio-bg);
+  background: #ededed;
+  border: 2px solid #141415;
   cursor: pointer;
 }
 
@@ -128,14 +65,14 @@ input[type='range'].zoom-slider::-moz-range-thumb {
 
 @media (hover: hover) and (pointer: fine) {
   .timeline-handle:hover {
-    background-color: var(--studio-accent-hover);
+    background-color: #f06550;
     transform: scaleX(1.08);
     z-index: 30;
   }
 }
 
 .timeline-handle.active {
-  background-color: var(--studio-accent-hover);
+  background-color: #f06550;
   transform: scaleX(1.12);
   z-index: 30;
 }
@@ -173,20 +110,24 @@ input[type='range'].zoom-slider::-moz-range-thumb {
 }
 
 .timeline-scroll::-webkit-scrollbar-track {
-  background: var(--studio-well);
+  background: #0f0f10;
   border-radius: 999px;
 }
 
 .timeline-scroll::-webkit-scrollbar-thumb {
-  background: var(--studio-border-strong);
+  background: rgba(237, 237, 237, 0.18);
   border-radius: 999px;
 }
 
+.timeline-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(237, 237, 237, 0.3);
+}
+
+/* Respect Reduced Motion (gentler, not broken) */
 @media (prefers-reduced-motion: reduce) {
   .studio-panel-enter,
   .studio-toast,
-  .timeline-handle,
-  body {
+  .timeline-handle {
     transition-duration: 1ms !important;
   }
 }

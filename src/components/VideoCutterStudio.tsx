@@ -11,12 +11,10 @@ import {
   Film,
   Link2,
   Loader2,
-  Moon,
   Music,
   Play,
   Scissors,
   Square,
-  Sun,
   Terminal,
   Upload,
   ZoomIn,
@@ -208,7 +206,6 @@ export default function VideoCutterStudio() {
   const [isLoadingMeta, setIsLoadingMeta] = useState<boolean>(false);
   const [origin, setOrigin] = useState<string>('');
   const [isMultiThreadWasm, setIsMultiThreadWasm] = useState<boolean>(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
 
   // Local file state
   const [localFile, setLocalFile] = useState<File | null>(null);
@@ -359,26 +356,13 @@ export default function VideoCutterStudio() {
     }, 3400);
   }, []);
 
-  // Capture browser origin, SharedArrayBuffer capability, and saved theme after mount
+  // Capture browser origin & SharedArrayBuffer capability after mount
   useEffect(() => {
     setOrigin(window.location.origin);
     setIsMultiThreadWasm(
       typeof SharedArrayBuffer !== 'undefined' && Boolean(window.crossOriginIsolated)
     );
-    const currentTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-    setTheme(currentTheme);
   }, []);
-
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    document.documentElement.dataset.theme = next;
-    try {
-      window.localStorage.setItem('ttc-theme', next);
-    } catch {
-      // Ignore storage errors
-    }
-  };
 
   useEffect(() => {
     return () => {
@@ -1446,24 +1430,10 @@ export default function VideoCutterStudio() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="studio-raised-btn flex h-8 items-center gap-2 rounded-lg border border-studio-border bg-studio-raised px-3 text-xs font-medium text-studio-text transition-[transform,background-color] duration-150 ease-studio hover:bg-studio-raisedHover active:scale-[0.97]"
+              className="flex h-8 items-center gap-2 rounded-lg border border-[#ededed]/[0.08] bg-studio-raised px-3 text-xs font-medium text-studio-text shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] transition-[transform,background-color] duration-150 ease-studio hover:bg-[#2b2b2e] active:scale-[0.97]"
             >
               <Upload className="h-4 w-4 text-studio-secondary" strokeWidth={1.5} />
-              <span className="hidden sm:inline">Upload video</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="studio-raised-btn flex h-8 w-8 items-center justify-center rounded-lg border border-studio-border bg-studio-raised text-studio-secondary transition-[transform,background-color,color] duration-150 ease-studio hover:bg-studio-raisedHover hover:text-studio-text active:scale-[0.97]"
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4" strokeWidth={1.5} />
-              ) : (
-                <Moon className="h-4 w-4" strokeWidth={1.5} />
-              )}
+              <span>Upload video</span>
             </button>
             <input
               ref={fileInputRef}
@@ -1691,7 +1661,7 @@ export default function VideoCutterStudio() {
                   <div
                     ref={hoverCursorRef}
                     style={{ opacity: 0, left: '0%' }}
-                    className="pointer-events-none absolute bottom-0 top-0 z-10 w-px bg-studio-secondary/50 transition-opacity duration-150 ease-studio"
+                    className="pointer-events-none absolute bottom-0 top-0 z-10 w-px bg-[#ededed]/35 transition-opacity duration-150 ease-studio"
                   >
                     <span
                       ref={hoverLabelRef}
@@ -1705,13 +1675,11 @@ export default function VideoCutterStudio() {
                     {Array.from({ length: tickCount + 1 }).map((_, idx) => (
                       <div
                         key={idx}
-                        style={{
-                          backgroundColor:
-                            idx % 5 === 0
-                              ? 'var(--studio-tick-major)'
-                              : 'var(--studio-tick-minor)',
-                        }}
-                        className={idx % 5 === 0 ? 'h-4 w-px' : 'h-2 w-px'}
+                        className={
+                          idx % 5 === 0
+                            ? 'h-4 w-px bg-[#ededed]/25'
+                            : 'h-2 w-px bg-[#ededed]/10'
+                        }
                       />
                     ))}
                   </div>
