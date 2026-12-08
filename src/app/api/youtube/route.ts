@@ -26,6 +26,219 @@ interface StreamFormat {
   quality_label?: string;
 }
 
+interface RapidVideoItem {
+  url: string;
+  mimeType?: string;
+  extension?: string;
+  size?: number;
+  hasAudio?: boolean;
+  quality?: string;
+  width?: number;
+  height?: number;
+}
+
+interface RapidAudioItem {
+  url: string;
+  mimeType?: string;
+  extension?: string;
+  size?: number;
+  isDrc?: boolean;
+}
+
+interface RapidDetailsResponse {
+  errorId?: string;
+  title?: string;
+  lengthSeconds?: number;
+  videos?: { errorId?: string; items?: RapidVideoItem[] };
+  audios?: { errorId?: string; items?: RapidAudioItem[] };
+}
+
+const RAPID_CACHE_TTL_MS = 5 * 60 * 1000;
+const rapidDetailsCache = new Map<string, { data: RapidDetailsResponse; expiresAt: number }>();
+
+async function fetchRapidVideoDetails(
+  videoId: string,
+  signal: AbortSignal
+): Promise<RapidDetailsResponse | null> {
+  const apiKey = (process.env.RAPIDAPI_KEY || process.env.X_RAPIDAPI_KEY || '').trim();
+  if (!apiKey) return null;
+
+  const apiHost = (
+    process.env.RAPIDAPI_HOST ||
+    process.env.X_RAPIDAPI_HOST ||
+    'youtube-media-downloader.p.rapidapi.com'
+  ).trim();
+
+  const cached = rapidDetailsCache.get(videoId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const endpoint = `https://${apiHost}/v2/video/details?videoId=${encodeURIComponent(
+    videoId
+  )}&urlAccess=normal`;
+
+  const res = await fetch(endpoint, {
+    headers: {
+      'x-rapidapi-key': apiKey,
+      'x-rapidapi-host': apiHost,
+    },
+    cache: 'no-store',
+    signal,
+  });
+
+  if (!res.ok) return null;
+  const data = (await res.json()) as RapidDetailsResponse;
+  if (data.errorId && data.errorId !== 'Success') return null;
+
+  rapidDetailsCache.set(videoId, { data, expiresAt: Date.now() + RAPID_CACHE_TTL_MS });
+  return data;
+}
+
+async function tryRapidApiStream(
+  videoId: string,
+  type: 'muxed' | 'video' | 'audio',
+  targetHeight: number,
+  signal: AbortSignal
+): Promise<NextResponse | null> {
+  try {
+    const details = await fetchRapidVideoDetails(videoId, signal);
+    if (!details) return null;
+
+    let selectedUrl = '';
+    let selectedMime = type === 'audio' ? 'audio/mp4' : 'video/mp4';
+    let selectedSize = 0;
+    let selectedLabel = '';
+    let hasAudio = type !== 'video';
+    let hasVideo = type !== 'audio';
+
+    if (type === 'audio') {
+      const items = (details.audios?.items || []).filter((a) => Boolean(a.url));
+      if (items.length === 0) return null;
+
+      // Prefer original non-dubbed, non-DRC M4A track with highest size/bitrate
+      const sorted = [...items].sort((a, b) => {
+        const aDub = a.url.includes('dubbed-auto') ? 1 : 0;
+        const bDub = b.url.includes('dubbed-auto') ? 1 : 0;
+        if (aDub !== bDub) return aDub - bDub;
+
+        const aOrig = a.url.includes('original') ? 1 : 0;
+        const bOrig = b.url.includes('original') ? 1 : 0;
+        if (bOrig !== aOrig) return bOrig - aOrig;
+
+        const aDrc = a.isDrc ? 1 : 0;
+        const bDrc = b.isDrc ? 1 : 0;
+        if (aDrc !== bDrc) return aDrc - bDrc;
+
+        const aM4a = a.extension === 'm4a' || (a.mimeType || '').includes('audio/mp4') ? 1 : 0;
+        const bM4a = b.extension === 'm4a' || (b.mimeType || '').includes('audio/mp4') ? 1 : 0;
+        if (bM4a !== aM4a) return bM4a - aM4a;
+
+        return (b.size || 0) - (a.size || 0);
+      });
+
+      const best = sorted[0];
+      selectedUrl = best.url;
+      selectedMime = best.mimeType?.split(';')[0] || 'audio/mp4';
+      selectedSize = best.size || 0;
+    } else {
+      const items = (details.videos?.items || []).filter(
+        (v) => Boolean(v.url) && typeof v.height === 'number'
+      );
+      if (items.length === 0) return null;
+
+      const filtered = type === 'muxed' ? items.filter((v) => Boolean(v.hasAudio)) : items;
+      const poolBase = filtered.length > 0 ? filtered : items;
+      const withinTarget = poolBase.filter((v) => (v.height || 0) <= targetHeight);
+      const pool = withinTarget.length > 0 ? withinTarget : poolBase;
+
+      const sorted = [...pool].sort((a, b) => {
+        if ((b.height || 0) !== (a.height || 0)) return (b.height || 0) - (a.height || 0);
+        const codecDiff = codecPriority(b.mimeType) - codecPriority(a.mimeType);
+        if (codecDiff !== 0) return codecDiff;
+        return (b.size || 0) - (a.size || 0);
+      });
+
+      const best = sorted[0];
+      selectedUrl = best.url;
+      selectedMime = best.mimeType?.split(';')[0] || 'video/mp4';
+      selectedSize = best.size || 0;
+      selectedLabel = best.quality || `${best.height || 0}p`;
+      hasAudio = Boolean(best.hasAudio);
+      hasVideo = true;
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': selectedMime,
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'X-Stream-Provider': 'rapidapi',
+      'X-Has-Audio': String(hasAudio),
+      'X-Has-Video': String(hasVideo),
+    };
+    if (selectedLabel) headers['X-Selected-Resolution'] = selectedLabel;
+
+    // Stream in 2 MB &range= chunks to bypass YouTube CDN single-GET playback throttling
+    if (selectedSize > 0) {
+      const chunkSize = 2_097_152; // 2 MB
+      const sep = selectedUrl.includes('?') ? '&' : '?';
+      const firstEnd = Math.min(chunkSize - 1, selectedSize - 1);
+
+      const firstRes = await fetch(`${selectedUrl}${sep}range=0-${firstEnd}`, { signal });
+      if (firstRes.ok) {
+        const firstBytes = new Uint8Array(await firstRes.arrayBuffer());
+        headers['Content-Length'] = String(selectedSize);
+
+        let offset = firstEnd + 1;
+        let sentFirst = false;
+
+        const fastStream = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            if (!sentFirst) {
+              sentFirst = true;
+              controller.enqueue(firstBytes);
+              if (offset >= selectedSize) controller.close();
+              return;
+            }
+            if (signal.aborted || offset >= selectedSize) {
+              controller.close();
+              return;
+            }
+            const end = Math.min(offset + chunkSize - 1, selectedSize - 1);
+            try {
+              const res = await fetch(`${selectedUrl}${sep}range=${offset}-${end}`, { signal });
+              if (!res.ok) {
+                controller.error(new Error(`CDN range chunk failed (HTTP ${res.status})`));
+                return;
+              }
+              const buf = new Uint8Array(await res.arrayBuffer());
+              offset = end + 1;
+              controller.enqueue(buf);
+              if (offset >= selectedSize) controller.close();
+            } catch (chunkErr) {
+              if (signal.aborted) controller.close();
+              else controller.error(chunkErr);
+            }
+          },
+        });
+
+        return new NextResponse(fastStream, { status: 200, headers });
+      }
+    }
+
+    const upstreamRes = await fetch(selectedUrl, { signal });
+    if (!upstreamRes.ok || !upstreamRes.body) return null;
+
+    const len = upstreamRes.headers.get('content-length') || (selectedSize ? String(selectedSize) : '');
+    if (len) headers['Content-Length'] = len;
+
+    return new NextResponse(upstreamRes.body, { status: 200, headers });
+  } catch {
+    return null;
+  }
+}
+
 const STREAM_FETCH_HEADERS = {
   'User-Agent':
     'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)',
@@ -406,18 +619,24 @@ export async function GET(request: NextRequest) {
 
   const targetHeight = HEIGHT_MAP[qualityParam] || 1080;
 
-  // 1. Prefer local yt-dlp binary when available (localhost / self-hosted Docker)
+  // 1. Prefer RapidAPI YouTube Media Downloader when RAPIDAPI_KEY is configured (works on Vercel & localhost)
+  const rapidRes = await tryRapidApiStream(videoId, typeParam, targetHeight, request.signal);
+  if (rapidRes) {
+    return rapidRes;
+  }
+
+  // 2. Prefer local yt-dlp binary when available (localhost / self-hosted Docker)
   if (await hasLocalYtDlp()) {
     return streamViaLocalYtDlp(videoId, typeParam, targetHeight, request.signal);
   }
 
-  // 2. Use external Cobalt API if COBALT_API_URL is configured (Vercel production)
+  // 3. Use external Cobalt API if COBALT_API_URL is configured
   const cobaltRes = await tryCobaltStream(videoId, typeParam, qualityParam, request.signal);
   if (cobaltRes) {
     return cobaltRes;
   }
 
-  // 3. Fallback to pure-JS youtubei.js chunked streaming
+  // 4. Fallback to pure-JS youtubei.js chunked streaming
   try {
     const { allFormats } = await fetchBasicInfoWithClients(videoId);
     const chosen = selectOptimalFormat(allFormats, typeParam, targetHeight);
