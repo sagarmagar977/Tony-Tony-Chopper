@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background: radial-gradient(circle at 50% 0%, #233882 0%, #131e4a 100%);
+  min-height: 100vh;
+  color: #ffffff;
+  overflow-x: hidden;
+}
+
+/* Custom Range Slider for Timeline Zoom */
+input[type='range'].zoom-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.25);
+  height: 6px;
+  border-radius: 999px;
+  outline: none;
+}
+
+input[type='range'].zoom-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #3b82f6;
+  border: 2px solid #ffffff;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: transform 0.15s ease;
+}
+
+input[type='range'].zoom-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+input[type='range'].zoom-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #3b82f6;
+  border: 2px solid #ffffff;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* Dual-Handle Timeline Markers */
+.timeline-handle {
+  touch-action: none;
+  user-select: none;
+  transition: transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+.timeline-handle:hover,
+.timeline-handle.active {
+  transform: scaleY(1.06);
+  box-shadow: 0 0 16px rgba(233, 41, 106, 0.7);
+  z-index: 30;
+}
+
+/* Custom Scrollbar for Zoomed Timeline */
+.timeline-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.timeline-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 56, 0.5);
+  border-radius: 999px;
+}
+
+.timeline-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+}
+
+.timeline-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+@keyframes pulseGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(233, 41, 106, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(233, 41, 106, 0);
+  }
+}
+
+.preview-active-ring {
+  animation: pulseGlow 1.8s infinite;
+}
+
